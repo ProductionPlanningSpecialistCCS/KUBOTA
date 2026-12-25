@@ -235,7 +235,7 @@
   </div>
 </div>
 
-<!-- Dashboard KPI -->
+<!-- Dashboard KPI: งานที่วางแผนแล้ว / รอวางแผน (รายการ / ชิ้น) -->
 <div class="kpi-bar d-flex flex-wrap align-items-center gap-2" id="kpiSummaryBar">
   <div class="kpi-card planned">
     <i class="fa-solid fa-calendar-check text-primary fs-5"></i>
@@ -394,7 +394,7 @@
   </div>
 </div>
 
-<!-- Modal เปลี่ยนรหัสผ่าน Admin (ไม่ต้องแก้โค้ด) -->
+<!-- Modal เปลี่ยนรหัสผ่าน Admin -->
 <div class="modal fade" id="changeAdminPassModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered modal-sm">
     <div class="modal-content">
@@ -419,7 +419,7 @@
   </div>
 </div>
 
-<!-- Modals เดิม -->
+<!-- Modals -->
 <div class="modal fade" id="jobDetailModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered">
     <div class="modal-content">
@@ -1267,3 +1267,779 @@ window.onload = function() {
   applyRolePermissionsUI();
   loadData();
 };
+
+function updateDateLabel() {
+  var val = document.getElementById('planDate').value;
+  var textDate = val ? new Date(val + 'T00:00:00').toLocaleDateString('th-TH', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
+  var firstLine = LINES[0] ? LINES[0].replace(/^Line\s*/i, '') : 'A';
+  var lastLine = LINES[LINES.length - 1] ? LINES[LINES.length - 1].replace(/^Line\s*/i, '') : 'Horizontal';
+  document.getElementById('currentDateLabel').textContent = textDate + ' | Lines ' + firstLine + ' - ' + lastLine;
+}
+
+function addNewLine() {
+  if (!canEditPlan()) return;
+  var dateStr = getCurrentPlanDateKey(), inputName = prompt('ระบุชื่อไลน์ที่ต้องการเพิ่ม (เช่น Line I):');
+  if (!inputName) return;
+  var cleanName = inputName.trim();
+  if (!cleanName || LINES.indexOf(cleanName) !== -1) return;
+  LINES.push(cleanName);
+  lineAssignments[cleanName] = [];
+  saveLinesToStorageForDate(dateStr);
+  markUnsaved();
+  updateDateLabel();
+  renderGantt();
+  updateDashboardKpi();
+  showUiToast('เพิ่มไลน์เรียบร้อยแล้ว', 'info');
+}
+
+function removeCustomLine(lineName) {
+  if (!canEditPlan() || DEFAULT_LINES.indexOf(lineName) !== -1) return;
+  var dateStr = getCurrentPlanDateKey();
+  showConfirmDialog('ยืนยันลบไลน์ที่เพิ่มเองใช่หรือไม่?', function() {
+    (lineAssignments[lineName] || []).forEach(function(job) {
+      if (job && job.status && !isFinishedStatus(job.status) && !isProblemJob(job)) {
+        if (!rawData.some(function(d) { return normalizeJobKey(d) === normalizeJobKey(job); })) rawData.push(job);
+      }
+    });
+    delete lineAssignments[lineName];
+    LINES = LINES.filter(function(ln) { return ln !== lineName; });
+    saveLinesToStorageForDate(dateStr);
+    enforceUniqueJobsEverywhere();
+    markUnsaved();
+    updateDateLabel();
+    renderPool();
+    renderGantt();
+    updateDashboardKpi();
+    showUiToast('ลบไลน์เรียบร้อยแล้ว', 'warning');
+  }, { title: 'ยืนยันการลบไลน์', okText: 'ลบไลน์', danger: true });
+}
+
+function resetLinesToDefault() {
+  if (!canEditPlan()) return;
+  var dateStr = getCurrentPlanDateKey();
+  showConfirmDialog('รีเซ็ตไลน์กลับเป็นค่าเริ่มต้นใช่หรือไม่?', function() {
+    LINES = DEFAULT_LINES.slice();
+    var nextAssignments = {};
+    LINES.forEach(function(ln) { nextAssignments[ln] = lineAssignments[ln] || []; });
+    lineAssignments = nextAssignments;
+    saveLinesToStorageForDate(dateStr);
+    enforceUniqueJobsEverywhere();
+    markUnsaved();
+    updateDateLabel();
+    renderPool();
+    renderGantt();
+    updateDashboardKpi();
+    showUiToast('รีเซ็ตไลน์เรียบร้อยแล้ว', 'info');
+  }, { title: 'ยืนยันการรีเซ็ตไลน์', okText: 'รีเซ็ต' });
+}
+
+function syncAssignedJobsStatus() {
+  LINES.forEach(function(ln) {
+    var kept = [], seen = {};
+    (lineAssignments[ln] || []).forEach(function(job) {
+      if (!job || isProblemJob(job)) return;
+      var uKey = normalizeJobKey(job);
+      if (uKey && seen[uKey]) return;
+      if (uKey) seen[uKey] = true;
+      var latestSt = getEffectiveStatus(job);
+      if (latestSt) job.status = latestSt;
+      kept.push(job);
+    });
+    lineAssignments[ln] = kept;
+  });
+}
+
+function normalizeTimeDisplay(val) {
+  if (!val) return '';
+  var s = String(val).trim();
+  if (/^\d{1,2}:\d{2}:\d{2}$/.test(s)) return s.slice(0, 5);
+  return s;
+}
+function getJobScheduleForExport(job) {
+  var sc = computedSchedules[job.id];
+  if (sc && (sc.startStr || sc.endStr)) return sc;
+  var k = normalizeJobKey(job);
+  if (k && savedScheduleMap[k]) return savedScheduleMap[k];
+  return { startStr: normalizeTimeDisplay(job.savedStartTime || ''), endStr: normalizeTimeDisplay(job.savedEndTime || '') };
+}
+
+function applySavedRowsToLines(savedRows, dateStr) {
+  ensureLinesFromSavedRows(savedRows, dateStr);
+  var loadedRowKeys = {};
+  savedScheduleMap = {};
+  (savedRows || []).forEach(function(r, i) {
+    var lineName = r && r.line ? String(r.line).trim() : '';
+    if (!lineName) return;
+    if (LINES.indexOf(lineName) === -1) { LINES.push(lineName); lineAssignments[lineName] = []; }
+
+    var rJobKey = cleanJobKeyStr(r.jobNo), rPartKey = cleanPartKeyClient(r.partNo);
+    var rowUniqueKey = lineName + '||' + (r.seq || i) + '||' + rJobKey;
+    if (loadedRowKeys[rowUniqueKey]) return;
+    loadedRowKeys[rowUniqueKey] = true;
+
+    var matched = rawData.find(function(d) {
+      var dJobKey = cleanJobKeyStr(d.jobNo);
+      return rJobKey ? (dJobKey === rJobKey) : (d.jobNo === r.jobNo && d.partNo === r.partNo && Number(d.qty) === Number(r.qty));
+    });
+
+    var k = (rJobKey || rPartKey) ? (rJobKey + '||' + rPartKey) : '';
+    var latestSt = (rJobKey && Object.prototype.hasOwnProperty.call(latestStatusByKey, 'JOB:' + rJobKey))
+      ? latestStatusByKey['JOB:' + rJobKey]
+      : ((k !== '' && Object.prototype.hasOwnProperty.call(latestStatusByKey, k)) ? latestStatusByKey[k] : '');
+
+    var effectiveStatus = latestSt || (matched && matched.status) || r.status || 'History';
+    var remarkVal = r.remark ? String(r.remark).trim() : '';
+    var isSplitRow = remarkVal !== '' || (matched && Number(matched.qty) !== Number(r.qty));
+    var stamp = dateStr + '_' + i + '_' + Math.floor(Math.random() * 1000);
+
+    var jobObj = matched ? Object.assign({}, matched) : {
+      id: rJobKey ? ('job_' + rJobKey + '_' + stamp) : ('date_' + stamp),
+      palletNo: r.palletNo, jobNo: r.jobNo, partNo: r.partNo, name: r.name,
+      qty: r.qty, secPerUnit: r.secPerUnit, tykp: r.tykp, duration: r.duration,
+      status: effectiveStatus, step1: '', step2: '', step3: '', step4: '', step5: '', step6: ''
+    };
+
+    jobObj.qty = Number(r.qty) || jobObj.qty;
+    jobObj.duration = Number(r.duration) || jobObj.duration;
+    jobObj.status = effectiveStatus;
+    jobObj.savedStartTime = normalizeTimeDisplay(r.startTime || '');
+    jobObj.savedEndTime = normalizeTimeDisplay(r.endTime || '');
+
+    if (isSplitRow) {
+      jobObj.id = 'job_' + (rJobKey || i) + '_loaded_' + stamp;
+      jobObj.splitId = (rJobKey || i) + '_loaded_' + stamp;
+      jobObj.isRemainSplit = false;
+      if (remarkVal) jobObj.splitRemark = remarkVal;
+    }
+
+    if (!isProblemJob(jobObj)) {
+      lineAssignments[lineName].push(jobObj);
+      var normKey = normalizeJobKey(jobObj);
+      if (normKey && (jobObj.savedStartTime || jobObj.savedEndTime)) {
+        savedScheduleMap[normKey] = { line: lineName, startStr: jobObj.savedStartTime, endStr: jobObj.savedEndTime };
+      }
+    }
+  });
+}
+
+async function fetchDatePlanBundle(dateStr) {
+  var prevKeys = await callApi('getPlannedKeysBeforeDate', [dateStr]);
+  previousPlannedKeys = normalizePlannedKeyList(prevKeys);
+  var savedRows = await callApi('loadPlanByDate', [dateStr]);
+  clearPlan(true);
+  applySavedRowsToLines(savedRows, dateStr);
+  enforceUniqueJobsEverywhere();
+  applySavedPartSecOverrides();
+  renderPool();
+  renderGantt();
+  updateDashboardKpi();
+}
+
+function proceedChangePlanDate(selectedDate) {
+  if (isServerBusy) return;
+  lastConfirmedPlanDate = selectedDate;
+  clearUnsaved();
+  applyScheduleConfigToInputs(selectedDate);
+  applyLinesForSelectedDate(selectedDate);
+  clearPlan(true);
+  document.getElementById('statusMsg').textContent = 'กำลังโหลด...';
+  setBusyState(true, 'กำลังโหลดแผน...');
+  fetchDatePlanBundle(selectedDate)
+    .then(function() { document.getElementById('statusMsg').textContent = 'พร้อมใช้งาน'; })
+    .catch(function() { document.getElementById('statusMsg').textContent = 'โหลดไม่สำเร็จ'; showUiToast('โหลดไม่สำเร็จ', 'danger'); })
+    .finally(function() { setBusyState(false); });
+}
+
+function onPlanDateChange() {
+  if (suppressDateChangeGuard) { suppressDateChangeGuard = false; return; }
+  var selectedDate = document.getElementById('planDate').value;
+  if (!selectedDate) return;
+  if (hasUnsavedChanges) {
+    showConfirmDialog('มีการแก้ไขที่ยังไม่ได้บันทึก ต้องการเปลี่ยนวันที่ใช่หรือไม่?', function() {
+      proceedChangePlanDate(selectedDate);
+    }, { title: 'ยืนยันการเปลี่ยนวันที่', okText: 'เปลี่ยนวันที่' });
+    suppressDateChangeGuard = true;
+    document.getElementById('planDate').value = lastConfirmedPlanDate;
+    return;
+  }
+  proceedChangePlanDate(selectedDate);
+}
+
+function loadData() {
+  if (isServerBusy) return;
+  var currentDate = getCurrentPlanDateKey();
+  applyScheduleConfigToInputs(currentDate);
+  applyLinesForSelectedDate(currentDate);
+  document.getElementById('statusMsg').textContent = 'กำลังโหลด...';
+  setBusyState(true, 'กำลังโหลดข้อมูล...');
+
+  Promise.all([loadPermissionsFromSheet(), callApi('getDataFromSheet', [])])
+    .then(function(results) {
+      var res = results[1];
+      if (!res || !res.success) {
+        document.getElementById('statusMsg').textContent = 'โหลดไม่สำเร็จ';
+        showUiToast('โหลดไม่สำเร็จ', 'danger');
+        return;
+      }
+      rawData = deduplicateJobsByJobNo(res.data || []);
+      latestStatusByKey = res.latestStatusByKey || {};
+      urgentJobNos = (res.urgentJobNos || []).map(function(j) { return cleanJobKeyStr(j); }).filter(Boolean);
+      partSecMasterMap = res.partSecMasterMap || {};
+      syncAssignedJobsStatus();
+      enforceUniqueJobsEverywhere();
+      applySavedPartSecOverrides();
+      populateFilters();
+      renderPool();
+      renderGantt();
+      updateDashboardKpi();
+      return fetchDatePlanBundle(currentDate);
+    })
+    .then(function() {
+      document.getElementById('statusMsg').textContent = 'พร้อมใช้งาน';
+      showUiToast('รีเฟรชเรียบร้อยแล้ว', 'info');
+    })
+    .catch(function() {
+      document.getElementById('statusMsg').textContent = 'โหลดไม่สำเร็จ';
+      showUiToast('โหลดไม่สำเร็จ', 'danger');
+    })
+    .finally(function() { setBusyState(false); });
+}
+
+function populateFilters() {
+  var dateSel = document.getElementById('dateFilter'), palletSel = document.getElementById('palletFilter');
+  dateSel.innerHTML = '<option value="">ทุกวันที่ (Gr)</option>';
+  palletSel.innerHTML = '<option value="">ทุก Pallet</option>';
+  var dates = [], pallets = [];
+  rawData.forEach(function(d) {
+    if (d.gr && dates.indexOf(d.gr) === -1) dates.push(d.gr);
+    if (d.palletNo && pallets.indexOf(d.palletNo) === -1) pallets.push(d.palletNo);
+  });
+  dates.sort();
+  pallets.sort(function(a, b) { return String(a).localeCompare(String(b), undefined, { numeric: true }); });
+  dates.forEach(function(dt) { var o = document.createElement('option'); o.value = dt; o.textContent = dt; dateSel.appendChild(o); });
+  pallets.forEach(function(pl) { var o = document.createElement('option'); o.value = pl; o.textContent = pl; palletSel.appendChild(o); });
+}
+
+function getAssignedIds() { var ids = []; LINES.forEach(function(ln) { (lineAssignments[ln] || []).forEach(function(item) { ids.push(item.id); }); }); return ids; }
+function getAssignedJobKeys() { var keys = []; LINES.forEach(function(ln) { (lineAssignments[ln] || []).forEach(function(item) { var k = normalizeJobKey(item); if (k && keys.indexOf(k) === -1) keys.push(k); }); }); return keys; }
+function buildStepsHtml(item) {
+  var cols = [{ label: 'S1', val: item.step1 }, { label: 'S2', val: item.step2 }, { label: 'S3', val: item.step3 }, { label: 'S4', val: item.step4 }, { label: 'S5', val: item.step5 }, { label: 'S6', val: item.step6 }];
+  var badges = cols.filter(function(c) { return c.val !== undefined && String(c.val).trim() !== ''; })
+    .map(function(c) { return '<span class="step-badge"><b>' + c.label + ':</b> ' + escapeHtml(c.val) + '</span>'; });
+  return badges.length ? '<div class="mt-1">' + badges.join('') + '</div>' : '';
+}
+
+function renderPool() {
+  var pool = document.getElementById('unassignedPool'), q = document.getElementById('searchInput').value.toLowerCase().trim();
+  var fDate = document.getElementById('dateFilter').value, fPallet = document.getElementById('palletFilter').value;
+  var fTykp = document.getElementById('tykpFilter') ? document.getElementById('tykpFilter').value : '';
+  var hidePrev = document.getElementById('hidePrevPlanned') ? document.getElementById('hidePrevPlanned').checked : false;
+  var assigned = getAssignedIds(), assignedKeys = getAssignedJobKeys();
+
+  var carryOverCandidates = rawData.filter(function(item) { if (isProblemJob(item)) return false; var uKey = normalizeJobKey(item); if (assigned.indexOf(item.id) !== -1 || assignedKeys.indexOf(uKey) !== -1) return false; return isCarryOverUnfinishedJob(item); });
+  var carryBadge = document.getElementById('carryOverCount'); if (carryBadge) carryBadge.textContent = carryOverCandidates.length;
+
+  var urgentCandidates = rawData.filter(function(item) { if (isProblemJob(item)) return false; var uKey = normalizeJobKey(item); if (assigned.indexOf(item.id) !== -1 || assignedKeys.indexOf(uKey) !== -1) return false; if (!isCarryOverUnfinishedJob(item) && (!item.status || isFinishedStatus(item.status))) return false; return isUrgentJob(item); });
+  var urgentBadge = document.getElementById('urgentCount'); if (urgentBadge) urgentBadge.textContent = urgentCandidates.length;
+
+  var list = rawData.filter(function(item) {
+    if (isProblemJob(item)) return false; var uKey = normalizeJobKey(item); if (assigned.indexOf(item.id) !== -1 || assignedKeys.indexOf(uKey) !== -1) return false;
+    var isCarry = isCarryOverUnfinishedJob(item), isUrg = isUrgentJob(item);
+    if (onlyCarryOverMode) { if (!isCarry) return false; }
+    else if (onlyUrgentMode) { if (!isCarry && (!item.status || isFinishedStatus(item.status))) return false; if (!isUrg) return false; }
+    else { if (!isCarry && (!item.status || isFinishedStatus(item.status))) return false; if (hidePrev && isCarry && !item.isRemainSplit) return false; }
+    var rawTykp = String(item.tykp || '').trim().toUpperCase(), matchTykp = true;
+    if (fTykp === '__EMPTY__') matchTykp = (!rawTykp || rawTykp === '-');
+    else if (fTykp === '__OTHER__') matchTykp = (!!rawTykp && rawTykp !== '-' && !TYKP_PALETTE[rawTykp]);
+    else if (fTykp) matchTykp = rawTykp === fTykp;
+    var matchQ = !q || [item.jobNo, item.partNo, item.name, item.palletNo, item.gr, item.tykp, item.splitRemark].some(function(v) { return v && String(v).toLowerCase().indexOf(q) !== -1; });
+    return matchQ && matchTykp && (!fDate || item.gr === fDate) && (!fPallet || String(item.palletNo) === String(fPallet));
+  });
+
+  list = sortPoolList(list);
+  var seenPoolKeys = {};
+  list = list.filter(function(item) { var k = normalizeJobKey(item); if (!k) return true; if (seenPoolKeys[k]) return false; seenPoolKeys[k] = true; return true; });
+  document.getElementById('poolCount').textContent = list.length;
+
+  if (!list.length) { pool.innerHTML = '<div class="text-center text-muted small py-4">ไม่มีรายการรองาน</div>'; applyRolePermissionsUI(); return; }
+
+  pool.innerHTML = list.map(function(item) {
+    var tTheme = getTykpTheme(item.tykp), isCarry = isCarryOverUnfinishedJob(item), isUrg = isUrgentJob(item), effStatus = getEffectiveStatus(item);
+    var isSameDate = sameDatePlannedKeys.indexOf(getJobMatchKey(item)) !== -1;
+    var cardExtraClass = (tTheme.isEmpty ? ' tykp-empty' : '') + (isUrg ? ' urgent-card' : '') + (isCarry ? ' carry-over-card' : '');
+    var tykpBadgeText = tTheme.isEmpty ? tTheme.label : String(item.tykp || '').trim().toUpperCase();
+    return '<div class="job-card ' + cardExtraClass + '" style="border-left-color:' + tTheme.border + ';" draggable="true" ondragstart="onDragStart(event, \'' + escapeJsAttr(item.id) + '\')" onclick="openJobDetailModal(\'' + escapeJsAttr(item.id) + '\')">' +
+      '<div class="d-flex justify-content-between align-items-center mb-1 gap-1"><div class="text-truncate" style="font-size:0.85rem;"><span class="fw-bolder text-dark">' + escapeHtml(item.jobNo || '-') + '</span>' + buildSplitBadgeHtml(item) + (isUrg ? '<span class="badge bg-danger ms-1">งานด่วน</span>' : '') + (isSameDate ? '<span class="badge bg-warning text-dark ms-1">วางวันนี้แล้ว</span>' : '') + (isCarry ? '<span class="badge bg-warning text-dark ms-1">ค้างวันก่อน (' + escapeHtml(effStatus || '-') + ')</span>' : '') + '</div><span class="badge bg-light text-dark border"><span class="tykp-swatch" style="background:' + tTheme.blockBg + ';"></span>' + escapeHtml(tykpBadgeText) + '</span></div>' +
+      '<div class="text-primary text-truncate mb-1" style="font-size:0.78rem;font-weight:500;">' + escapeHtml(item.partNo || '-') + '</div>' +
+      '<div class="text-dark text-truncate mb-1">' + escapeHtml(item.name || '-') + '</div>' +
+      '<div class="d-flex justify-content-between text-muted" style="font-size:0.72rem;"><span>Pallet: <b>' + escapeHtml(item.palletNo || '-') + '</b> | GR: <b>' + escapeHtml(item.gr || '-') + '</b> | ' + escapeHtml(item.secPerUnit || 0) + 'วิ/ชิ้น</span><span>QTY: <b class="text-danger">' + escapeHtml(item.qty) + '</b> | ⏱' + escapeHtml(item.duration) + 'น.</span></div>' + buildStepsHtml(item) + '</div>';
+  }).join('');
+  applyRolePermissionsUI();
+}
+
+function parseTimeToMins(tStr) { var p = (tStr || '08:00').split(':'); return Number(p[0]) * 60 + Number(p[1]); }
+function minsToTime(m) { var h = Math.floor(m / 60) % 24, min = Math.floor(m % 60); return (h < 10 ? '0' : '') + h + ':' + (min < 10 ? '0' : '') + min; }
+function getShiftBounds() { var s = parseTimeToMins(document.getElementById('startTime').value), e = parseTimeToMins(document.getElementById('endTime').value); if (e <= s) e += 1440; return { startMins: s, endMins: e }; }
+function getConfiguredBreaks(startMins, endMins) {
+  return [
+    { label: 'เบรกเช้า', start: parseTimeToMins(document.getElementById('amBreakStart').value), mins: Number(document.getElementById('amBreakMins').value) || 0 },
+    { label: 'พักเที่ยง', start: parseTimeToMins(document.getElementById('lunchBreakStart').value), mins: Number(document.getElementById('lunchBreakMins').value) || 0 },
+    { label: 'เบรกบ่าย', start: parseTimeToMins(document.getElementById('pmBreakStart').value), mins: Number(document.getElementById('pmBreakMins').value) || 0 },
+    { label: 'เบรกโอที', start: parseTimeToMins(document.getElementById('otBreakStart').value), mins: Number(document.getElementById('otBreakMins').value) || 0 }
+  ].filter(function(b) { return b.mins > 0 && b.start >= startMins && b.start < endMins; }).sort(function(a, b) { return a.start - b.start; });
+}
+function getNetShiftWorkMins(bounds, breaks) {
+  var gross = Math.max(0, bounds.endMins - bounds.startMins);
+  var breakTotal = (breaks || []).reduce(function(sum, b) { return sum + (Number(b.mins) || 0); }, 0);
+  return Math.max(1, gross - breakTotal);
+}
+function calcJobSpanWithBreaks(startCursor, durationMins, breaks) {
+  var cur = startCursor;
+  for (var i = 0; i < breaks.length; i++) { var brk = breaks[i]; if (cur >= brk.start && cur < brk.start + brk.mins) cur = brk.start + brk.mins; }
+  var jStart = cur, remaining = durationMins, pos = jStart;
+  for (var j = 0; j < breaks.length; j++) { var b = breaks[j]; if (b.start <= pos) continue; var t = b.start - pos; if (remaining > t) { remaining -= t; pos = b.start + b.mins; } else break; }
+  return { startMins: jStart, endMins: pos + remaining };
+}
+function calcWorkMinsBeforeLimit(jStart, limitMins, breaks) {
+  if (limitMins <= jStart) return 0;
+  var workMins = 0, pos = jStart;
+  for (var i = 0; i < breaks.length; i++) { var b = breaks[i]; if (b.start <= pos) continue; if (b.start >= limitMins) break; workMins += (b.start - pos); pos = b.start + b.mins; if (pos >= limitMins) return workMins; }
+  if (limitMins > pos) workMins += (limitMins - pos);
+  return workMins;
+}
+
+function onScheduleParamChange() {
+  if (!canEditPlan()) return;
+  saveScheduleConfigForDate(getCurrentPlanDateKey());
+  markUnsaved();
+  var bounds = getShiftBounds(), bufferMins = Number(document.getElementById('bufferTime').value) || 0, breaks = getConfiguredBreaks(bounds.startMins, bounds.endMins), overflowFound = null;
+  LINES.forEach(function(ln) {
+    var items = lineAssignments[ln] || [], cur = bounds.startMins, kept = [];
+    for (var i = 0; i < items.length; i++) {
+      var job = items[i], sp = calcJobSpanWithBreaks(cur, Number(job.duration) || 10, breaks);
+      if (sp.endMins > bounds.endMins && !overflowFound) { overflowFound = { job: job, lineName: ln, jStart: sp.startMins, jEnd: sp.endMins, shiftEnd: bounds.endMins }; break; }
+      else if (sp.endMins <= bounds.endMins) { kept.push(job); cur = sp.endMins + bufferMins; }
+    }
+    lineAssignments[ln] = kept;
+  });
+  renderPool(); renderGantt(); updateDashboardKpi();
+  if (overflowFound) openOvertimeModal(overflowFound);
+}
+
+function handleBlockClick(jobId) { if (clickTimer) clearTimeout(clickTimer); clickTimer = setTimeout(function() { clickTimer = null; openJobDetailModal(jobId); }, 220); }
+function handleBlockDblClick(jobId) { if (!canEditPlan()) return; if (clickTimer) { clearTimeout(clickTimer); clickTimer = null; } returnJobToPool(jobId); }
+function findAssignedJobById(jobId) { for (var i = 0; i < LINES.length; i++) { var ln = LINES[i], list = lineAssignments[ln] || [], idx = list.findIndex(function(j) { return j.id === jobId; }); if (idx !== -1) return { job: list[idx], lineName: ln, index: idx }; } return null; }
+function findAnyJobById(jobId) { var a = findAssignedJobById(jobId); if (a) return { job: a.job, lineName: a.lineName, index: a.index, isAssigned: true }; var pIdx = rawData.findIndex(function(d) { return d.id === jobId; }); if (pIdx !== -1) return { job: rawData[pIdx], lineName: null, index: pIdx, isAssigned: false }; return null; }
+
+function moveJobInLine(jobId, delta) {
+  if (!canEditPlan()) return;
+  var info = findAssignedJobById(jobId); if (!info) return;
+  var list = lineAssignments[info.lineName] || [], targetIdx = info.index + delta; if (targetIdx < 0 || targetIdx >= list.length) return;
+  var backup = list.slice(), moved = list.splice(info.index, 1)[0]; list.splice(targetIdx, 0, moved);
+  var bounds = getShiftBounds(), bufferMins = Number(document.getElementById('bufferTime').value) || 0, breaks = getConfiguredBreaks(bounds.startMins, bounds.endMins), cur = bounds.startMins, fits = true;
+  for (var i = 0; i < list.length; i++) { var sp = calcJobSpanWithBreaks(cur, Number(list[i].duration) || 10, breaks); if (sp.endMins > bounds.endMins) { fits = false; break; } cur = sp.endMins + bufferMins; }
+  if (!fits) { lineAssignments[info.lineName] = backup; showUiToast('เกินเวลาเลิกงาน', 'warning'); return; }
+  markUnsaved(); renderGantt(); openJobDetailModal(jobId);
+}
+
+function recalcFromQtyAndSec() { var q = Number(document.getElementById('editJobQty').value) || 0, s = Number(document.getElementById('editJobSec').value) || 0; if (q > 0 && s > 0) document.getElementById('editJobDuration').value = Math.max(0.1, Math.round(((q * s) / 60) * 10) / 10); }
+function recalcSecFromDuration() { var q = Number(document.getElementById('editJobQty').value) || 0, m = Number(document.getElementById('editJobDuration').value) || 0; if (q > 0 && m > 0) document.getElementById('editJobSec').value = Math.round(((m * 60) / q) * 10) / 10; }
+
+function openJobDetailModal(jobId) {
+  var info = findAnyJobById(jobId); if (!info) return;
+  var job = info.job, list = info.isAssigned ? (lineAssignments[info.lineName] || []) : [], sc = getJobScheduleForExport(job), tTheme = getTykpTheme(job.tykp), allowEdit = canEditPlan();
+  document.getElementById('jobDetailBody').innerHTML =
+    '<div class="row g-2 small"><div class="col-6"><b>ตำแหน่ง:</b> ' + escapeHtml(info.isAssigned ? (info.lineName + ' (' + (info.index + 1) + '/' + list.length + ')') : 'รายการรองาน') + '</div>' +
+    '<div class="col-6"><b>สถานะ:</b> <span class="badge bg-info text-dark">' + escapeHtml(getEffectiveStatus(job) || '-') + '</span> <span class="badge bg-light text-dark border"><span class="tykp-swatch" style="background:' + tTheme.blockBg + ';"></span>' + escapeHtml(tTheme.isEmpty ? tTheme.label : (job.tykp || '-')) + '</span></div>' +
+    '<div class="col-6"><b>Part No.:</b> ' + escapeHtml(job.partNo || '-') + '</div><div class="col-6"><b>JOB No.:</b> ' + escapeHtml(job.jobNo || '-') + '</div>' +
+    '<div class="col-12"><b>ชื่อชิ้นงาน:</b> ' + escapeHtml(job.name || '-') + '</div><div class="col-12"><b>ช่วงเวลา:</b> ' + escapeHtml((sc.startStr || '-') + ' - ' + (sc.endStr || '-')) + '</div></div><hr class="my-2">' +
+    '<div class="row g-2 small align-items-end"><div class="col-4"><label class="form-label fw-bold mb-1">QTY</label><input type="number" id="editJobQty" class="form-control form-control-sm" min="0" value="' + (Number(job.qty) || 0) + '" oninput="recalcFromQtyAndSec()" ' + (allowEdit ? '' : 'disabled') + '></div>' +
+    '<div class="col-4"><label class="form-label fw-bold mb-1">วิ/ชิ้น</label><input type="number" id="editJobSec" class="form-control form-control-sm" min="0" step="0.1" value="' + (Number(job.secPerUnit) || 0) + '" oninput="recalcFromQtyAndSec()" ' + (allowEdit ? '' : 'disabled') + '></div>' +
+    '<div class="col-4"><label class="form-label fw-bold mb-1">นาที</label><div class="input-group input-group-sm"><input type="number" id="editJobDuration" class="form-control" min="0.1" step="0.1" value="' + (Number(job.duration) || 0) + '" ' + (allowEdit ? '' : 'disabled') + '><button type="button" class="btn btn-outline-secondary" onclick="recalcSecFromDuration()" ' + (allowEdit ? '' : 'disabled') + '><i class="fa-solid fa-calculator"></i></button></div></div></div>' + renderProblemRestoreHintHtml();
+  document.getElementById('btnRemoveProblemJob').disabled = !allowEdit;
+  document.getElementById('btnRemoveProblemJob').onclick = function() { removeProblemJob(jobId); };
+  var btnSplit = document.getElementById('btnManualSplitJob'); btnSplit.disabled = !allowEdit || (Number(job.qty) || 0) <= 1;
+  btnSplit.onclick = function() { if (jobDetailModalInstance) jobDetailModalInstance.hide(); openManualSplitModal(jobId); };
+  var btnUp = document.getElementById('btnMoveUpInLine'), btnDown = document.getElementById('btnMoveDownInLine'), btnRet = document.getElementById('btnReturnFromDetail'), btnSave = document.getElementById('btnSaveJobTiming');
+  btnUp.style.display = btnDown.style.display = btnRet.style.display = info.isAssigned ? '' : 'none';
+  btnSave.disabled = !allowEdit;
+  if (info.isAssigned) { btnUp.disabled = !allowEdit || info.index <= 0; btnDown.disabled = !allowEdit || info.index >= list.length - 1; btnRet.disabled = !allowEdit; btnUp.onclick = function() { moveJobInLine(jobId, -1); }; btnDown.onclick = function() { moveJobInLine(jobId, 1); }; btnRet.onclick = function() { if (jobDetailModalInstance) jobDetailModalInstance.hide(); returnJobToPool(jobId); }; }
+  document.getElementById('btnSaveJobTiming').onclick = function() { saveJobTimingEdit(jobId); };
+  if (jobDetailModalInstance) jobDetailModalInstance.show();
+}
+
+function openManualSplitModal(jobId) {
+  if (!canEditPlan()) return;
+  var info = findAnyJobById(jobId); if (!info || !info.job) return;
+  var job = info.job, origQty = Number(job.qty) || 0; if (origQty <= 1) return;
+  var targetLine = info.isAssigned ? info.lineName : LINES[0], list = lineAssignments[targetLine] || [];
+  pendingOvertimeInfo = { isManualAction: true, wasAssigned: info.isAssigned, sourceLineName: info.lineName, sourceIndex: info.index, job: job, lineName: targetLine, insertIndex: info.isAssigned ? info.index : list.length, suggestedQty: Math.max(1, Math.floor(origQty / 2)), origQty: origQty, sec: Number(job.secPerUnit) || 0 };
+  document.getElementById('otLineName').textContent = targetLine; document.getElementById('otPartNo').textContent = job.partNo || '-'; document.getElementById('otJobNo').textContent = job.jobNo || '-';
+  document.getElementById('otOriginalQty').textContent = origQty; document.getElementById('otSecPerUnit').textContent = pendingOvertimeInfo.sec;
+  document.getElementById('otAutoModeRow').style.display = 'none'; document.getElementById('modeManual').checked = true; document.getElementById('otCustomQty').disabled = false;
+  document.getElementById('otCustomQty').value = pendingOvertimeInfo.suggestedQty; updateRemainQtyPreview(); if (overtimeModalInstance) overtimeModalInstance.show();
+}
+
+function saveJobTimingEdit(jobId) {
+  if (!canEditPlan()) return;
+  var info = findAnyJobById(jobId); if (!info) return;
+  var newQty = Number(document.getElementById('editJobQty').value), newSec = Number(document.getElementById('editJobSec').value), newDur = Number(document.getElementById('editJobDuration').value);
+  if (isNaN(newQty) || newQty < 0 || isNaN(newSec) || newSec < 0 || isNaN(newDur) || newDur <= 0) return;
+  info.job.qty = newQty; info.job.secPerUnit = newSec; info.job.duration = Math.round(newDur * 10) / 10;
+  if (newSec > 0 && info.job.partNo) saveCustomSecByPart(info.job.partNo, newSec);
+  markUnsaved(); if (jobDetailModalInstance) jobDetailModalInstance.hide(); renderPool(); renderGantt(); updateDashboardKpi();
+  showUiToast('อัปเดตเรียบร้อยแล้ว', 'success');
+}
+
+function renderGantt() {
+  var pxPerMin = Number(document.getElementById('scaleSelect').value) || 1.5, bounds = getShiftBounds(), startMins = bounds.startMins, endMins = bounds.endMins;
+  var bufferMins = Number(document.getElementById('bufferTime').value) || 0, breaks = getConfiguredBreaks(startMins, endMins), netShiftMins = getNetShiftWorkMins(bounds, breaks);
+  var totalWidthPx = Math.round((endMins - startMins) * pxPerMin), hourStart = Math.floor(startMins / 60), hourEnd = Math.ceil(endMins / 60);
+  var headerCols = '<th class="line-header-col">Line No. / ภาระงาน</th>', colCount = 0;
+  for (var h = hourStart; h < hourEnd; h++) {
+    var s = Math.max(h * 60, startMins), e = Math.min((h + 1) * 60, endMins), w = Math.round((e - s) * pxPerMin);
+    if (w > 0) { colCount++; headerCols += '<th class="time-slot-header" style="width:' + w + 'px;min-width:' + w + 'px;max-width:' + w + 'px;">' + minsToTime(s) + '-' + minsToTime(e) + '</th>'; }
+  }
+  var overlaysHtml = breaks.map(function(brk) { return '<div class="break-overlay" style="left:' + Math.round((brk.start - startMins) * pxPerMin) + 'px;width:' + Math.max(Math.round(brk.mins * pxPerMin), 12) + 'px;"><span class="break-label">' + escapeHtml(brk.label) + '</span></div>'; }).join('');
+  computedSchedules = {};
+  var bodyRows = '';
+  LINES.forEach(function(lineName, idx) {
+    var items = lineAssignments[lineName] || [], cur = startMins, blocksHtml = '', totalQty = 0, totalDur = 0;
+    items.forEach(function(job) {
+      var dur = Number(job.duration) || 10; totalQty += Number(job.qty) || 0; totalDur += dur;
+      var sp = calcJobSpanWithBreaks(cur, dur, breaks);
+      computedSchedules[job.id] = { line: lineName, startMins: sp.startMins, endMins: sp.endMins, startStr: minsToTime(sp.startMins), endStr: minsToTime(sp.endMins) };
+      var leftPx = Math.round((sp.startMins - startMins) * pxPerMin), widthPx = Math.max(Math.round((sp.endMins - sp.startMins) * pxPerMin), 36);
+      var tTheme = getTykpTheme(job.tykp), extraCls = (tTheme.isEmpty ? ' tykp-empty' : '') + (isUrgentJob(job) ? ' urgent-block' : '');
+      blocksHtml += '<div class="gantt-block' + extraCls + '" style="left:' + leftPx + 'px;width:' + widthPx + 'px;background:' + tTheme.blockBg + ';color:' + tTheme.blockText + ';border-color:' + tTheme.border + ';" draggable="true" ondragstart="onDragStart(event, \'' + escapeJsAttr(job.id) + '\')" ondragover="onBlockDragOver(event)" ondragleave="onBlockDragLeave(event)" ondrop="dropToBlock(event, \'' + escapeJsAttr(lineName) + '\', \'' + escapeJsAttr(job.id) + '\')" onclick="handleBlockClick(\'' + escapeJsAttr(job.id) + '\')" ondblclick="handleBlockDblClick(\'' + escapeJsAttr(job.id) + '\')"><div class="fw-bold text-truncate">' + escapeHtml(job.partNo || job.jobNo) + ' | QTY: ' + escapeHtml(job.qty) + '</div><div class="block-meta">' + minsToTime(sp.startMins) + '-' + minsToTime(sp.endMins) + ' (' + dur + 'น.)' + (tTheme.isEmpty ? ' • ' + tTheme.label : '') + '</div></div>';
+      cur = sp.endMins + bufferMins;
+    });
+    var isCustomLine = DEFAULT_LINES.indexOf(lineName) === -1;
+    var removeBtnHtml = (isCustomLine && canEditPlan()) ? '<button type="button" class="btn-remove-line" onclick="removeCustomLine(\'' + escapeJsAttr(lineName) + '\')"><i class="fa-solid fa-circle-xmark"></i></button>' : '';
+    var utilPct = Math.round((totalDur / netShiftMins) * 100);
+    bodyRows += '<tr class="line-row"><td class="line-header-col"><div class="d-flex justify-content-between align-items-center"><b>' + (idx + 1) + '</b>' + removeBtnHtml + '</div><span class="text-primary fw-bold">' + escapeHtml(lineName) + '</span> <span class="badge bg-secondary">' + items.length + '</span><div class="line-summary">QTY: <b>' + totalQty.toLocaleString() + '</b> | ' + utilPct + '%</div></td><td colspan="' + colCount + '" style="padding:0;width:' + totalWidthPx + 'px;"><div class="line-track" style="width:' + totalWidthPx + 'px;min-width:' + totalWidthPx + 'px;" ondragover="allowDrop(event)" ondragleave="removeDragOver(event)" ondrop="dropToLine(event, \'' + escapeJsAttr(lineName) + '\')">' + overlaysHtml + blocksHtml + '</div></td></tr>';
+  });
+  document.getElementById('ganttTable').style.width = (156 + totalWidthPx) + 'px';
+  document.getElementById('ganttTable').innerHTML = '<thead><tr>' + headerCols + '</tr></thead><tbody>' + bodyRows + '</tbody>';
+  applyRolePermissionsUI();
+}
+
+function tryAssignJobToLine(job, lineName, insertIndex) {
+  if (!canEditPlan() || !job || isProblemJob(job)) return;
+  if (!lineAssignments[lineName]) lineAssignments[lineName] = [];
+  var bounds = getShiftBounds(), bufferMins = Number(document.getElementById('bufferTime').value) || 0, breaks = getConfiguredBreaks(bounds.startMins, bounds.endMins);
+  var candidateList = (lineAssignments[lineName] || []).slice();
+  if (typeof insertIndex === 'number' && insertIndex >= 0 && insertIndex <= candidateList.length) candidateList.splice(insertIndex, 0, job);
+  else candidateList.push(job);
+  var cur = bounds.startMins;
+  for (var i = 0; i < candidateList.length; i++) {
+    var item = candidateList[i], sp = calcJobSpanWithBreaks(cur, Number(item.duration) || 10, breaks);
+    if (sp.endMins > bounds.endMins) {
+      if (item.id === job.id) openOvertimeModal({ job: job, lineName: lineName, insertIndex: insertIndex, jStart: sp.startMins, jEnd: sp.endMins, shiftEnd: bounds.endMins });
+      else showUiToast('เกินเวลาเลิกงาน', 'warning');
+      return;
+    }
+    cur = sp.endMins + bufferMins;
+  }
+  lineAssignments[lineName] = candidateList;
+  enforceUniqueJobsEverywhere();
+  markUnsaved();
+  renderPool();
+  renderGantt();
+  updateDashboardKpi();
+}
+
+function openOvertimeModal(info) {
+  var job = info.job, bounds = getShiftBounds(), breaks = getConfiguredBreaks(bounds.startMins, bounds.endMins);
+  var availableMins = calcWorkMinsBeforeLimit(info.jStart, info.shiftEnd, breaks), sec = Number(job.secPerUnit) || 0, origQty = Number(job.qty) || 0;
+  var suggestedQty = Math.max(0, Math.min(origQty > 1 ? origQty - 1 : 0, sec > 0 ? Math.floor((availableMins * 60) / sec) : Math.floor((availableMins / (Number(job.duration) || 1)) * origQty)));
+  pendingOvertimeInfo = { isManualAction: false, job: job, lineName: info.lineName, insertIndex: info.insertIndex, suggestedQty: suggestedQty, origQty: origQty, sec: sec };
+  document.getElementById('otLineName').textContent = info.lineName; document.getElementById('otPartNo').textContent = job.partNo || '-'; document.getElementById('otJobNo').textContent = job.jobNo || '-';
+  document.getElementById('otJobStart').textContent = minsToTime(info.jStart); document.getElementById('otJobEnd').textContent = minsToTime(info.jEnd); document.getElementById('otShiftEnd').textContent = minsToTime(info.shiftEnd);
+  document.getElementById('otAvailableMins').textContent = availableMins.toFixed(1); document.getElementById('otOriginalQty').textContent = origQty; document.getElementById('otSecPerUnit').textContent = sec; document.getElementById('otSuggestedQty').textContent = suggestedQty;
+  document.getElementById('otAutoModeRow').style.display = ''; document.getElementById('modeAuto').checked = true; document.getElementById('otCustomQty').disabled = true; document.getElementById('otCustomQty').value = suggestedQty > 0 ? suggestedQty : 1;
+  updateRemainQtyPreview(); if (overtimeModalInstance) overtimeModalInstance.show();
+}
+function toggleSplitQtyInput() { var isManual = document.getElementById('modeManual').checked, el = document.getElementById('otCustomQty'); el.disabled = !isManual; if (!isManual && pendingOvertimeInfo) el.value = pendingOvertimeInfo.suggestedQty; updateRemainQtyPreview(); }
+function updateRemainQtyPreview() { if (!pendingOvertimeInfo) return; var q = document.getElementById('modeManual').checked ? (Number(document.getElementById('otCustomQty').value) || 0) : pendingOvertimeInfo.suggestedQty; document.getElementById('otRemainQtyPreview').textContent = Math.max(0, pendingOvertimeInfo.origQty - Math.max(0, Math.min(pendingOvertimeInfo.origQty, q))); }
+function cancelOvertimePlacement() { if (overtimeModalInstance) overtimeModalInstance.hide(); pendingOvertimeInfo = null; renderPool(); renderGantt(); updateDashboardKpi(); }
+function confirmSplitJob() {
+  if (!canEditPlan() || !pendingOvertimeInfo) return;
+  var chosenQty = document.getElementById('modeManual').checked ? Number(document.getElementById('otCustomQty').value) : pendingOvertimeInfo.suggestedQty, origQty = Number(pendingOvertimeInfo.origQty) || 0;
+  if (isNaN(chosenQty) || chosenQty <= 0 || chosenQty >= origQty) return;
+  var job = pendingOvertimeInfo.job, lineName = pendingOvertimeInfo.lineName, sec = pendingOvertimeInfo.sec, remainQty = origQty - chosenQty;
+  var calcDur = function(q) { return sec > 0 ? Math.max(0.1, Math.round(((q * sec) / 60) * 10) / 10) : Math.max(0.1, Math.round(q * ((Number(job.duration) || 1) / origQty) * 10) / 10); };
+  var stamp = Date.now() + '_' + Math.floor(Math.random() * 1000), baseKey = cleanJobKeyStr(job.jobNo) || String(job.id || 'JOB');
+  var assignedJob = Object.assign({}, job, { id: 'job_' + baseKey + '_p_' + stamp, splitId: baseKey + '_p_' + stamp, qty: chosenQty, duration: calcDur(chosenQty), isRemainSplit: false, splitRemark: 'แบ่งแพ็ค ' + chosenQty + '/' + origQty });
+  var remainJob = Object.assign({}, job, { id: 'job_' + baseKey + '_r_' + stamp, splitId: baseKey + '_r_' + stamp, qty: remainQty, duration: calcDur(remainQty), isRemainSplit: true, splitRemark: 'เหลือจากแบ่ง ' + remainQty + '/' + origQty });
+  if (pendingOvertimeInfo.wasAssigned && pendingOvertimeInfo.sourceLineName) lineAssignments[pendingOvertimeInfo.sourceLineName] = (lineAssignments[pendingOvertimeInfo.sourceLineName] || []).filter(function(item) { return item.id !== job.id; });
+  rawData = rawData.filter(function(d) { return d.id !== job.id; }); rawData.unshift(remainJob);
+  var listCopy = (lineAssignments[lineName] || []).filter(function(item) { return item.id !== job.id; });
+  var insertAt = (typeof pendingOvertimeInfo.insertIndex === 'number' && pendingOvertimeInfo.insertIndex >= 0 && pendingOvertimeInfo.insertIndex <= listCopy.length) ? pendingOvertimeInfo.insertIndex : listCopy.length;
+  listCopy.splice(insertAt, 0, assignedJob); lineAssignments[lineName] = listCopy;
+  if (overtimeModalInstance) overtimeModalInstance.hide(); pendingOvertimeInfo = null; enforceUniqueJobsEverywhere(); markUnsaved(); renderPool(); renderGantt(); updateDashboardKpi();
+  showUiToast('แยก Job เรียบร้อยแล้ว', 'info');
+}
+
+function onDragStart(ev, jobId) { if (!canEditPlan()) { ev.preventDefault(); return; } ev.dataTransfer.setData('text/plain', jobId); }
+function allowDrop(ev) { if (!canEditPlan()) return; ev.preventDefault(); ev.currentTarget.classList.add('drag-over'); }
+function removeDragOver(ev) { ev.currentTarget.classList.remove('drag-over'); }
+function onBlockDragOver(ev) { if (!canEditPlan()) return; ev.preventDefault(); ev.stopPropagation(); ev.currentTarget.classList.add('drop-target-block'); }
+function onBlockDragLeave(ev) { ev.stopPropagation(); ev.currentTarget.classList.remove('drop-target-block'); }
+function removeJobFromAllLines(jobId) { Object.keys(lineAssignments).forEach(function(ln) { lineAssignments[ln] = (lineAssignments[ln] || []).filter(function(j) { return j.id !== jobId; }); }); }
+function dropToBlock(ev, lineName, targetJobId) {
+  if (!canEditPlan()) return;
+  ev.preventDefault(); ev.stopPropagation(); ev.currentTarget.classList.remove('drop-target-block');
+  var draggedJobId = ev.dataTransfer.getData('text/plain'); if (!draggedJobId || draggedJobId === targetJobId) return;
+  var info = findAssignedJobById(draggedJobId), job = info ? info.job : rawData.find(function(d) { return d.id === draggedJobId; }); if (!job || isProblemJob(job)) return;
+  var rect = ev.currentTarget.getBoundingClientRect(), afterTarget = (ev.clientX - rect.left) > (rect.width / 2);
+  removeJobFromAllLines(draggedJobId);
+  var targetList = lineAssignments[lineName] || [], targetIdx = targetList.findIndex(function(j) { return j.id === targetJobId; });
+  tryAssignJobToLine(job, lineName, targetIdx === -1 ? targetList.length : (afterTarget ? targetIdx + 1 : targetIdx));
+}
+function dropToLine(ev, lineName) {
+  if (!canEditPlan()) return;
+  ev.preventDefault(); ev.currentTarget.classList.remove('drag-over');
+  var jobId = ev.dataTransfer.getData('text/plain'); if (!jobId) return;
+  var info = findAssignedJobById(jobId), job = info ? info.job : rawData.find(function(d) { return d.id === jobId; }); if (!job || isProblemJob(job)) return;
+  removeJobFromAllLines(jobId); renderPool(); renderGantt(); tryAssignJobToLine(job, lineName);
+}
+function dropToPool(ev) { if (!canEditPlan()) return; ev.preventDefault(); ev.currentTarget.classList.remove('drag-over'); var jobId = ev.dataTransfer.getData('text/plain'); if (jobId) returnJobToPool(jobId); }
+function returnJobToPool(jobId) {
+  if (!canEditPlan()) return;
+  var info = findAssignedJobById(jobId); removeJobFromAllLines(jobId);
+  if (info && info.job && !isProblemJob(info.job) && info.job.status && !isFinishedStatus(info.job.status)) {
+    var restored = Object.assign({}, info.job); delete restored.splitId; delete restored.splitRemark; delete restored.isRemainSplit;
+    if (!rawData.some(function(d) { return normalizeJobKey(d) === normalizeJobKey(restored); })) rawData.push(restored);
+  }
+  enforceUniqueJobsEverywhere(); markUnsaved(); renderPool(); renderGantt(); updateDashboardKpi();
+}
+function autoPlan() {
+  if (!canEditPlan()) return;
+  clearPlan(true); var bounds = getShiftBounds(), bufferMins = Number(document.getElementById('bufferTime').value) || 0, breaks = getConfiguredBreaks(bounds.startMins, bounds.endMins);
+  var lineEndCursors = {}; LINES.forEach(function(ln) { lineEndCursors[ln] = bounds.startMins; });
+  var eligible = rawData.filter(function(item) { return !isProblemJob(item) && item.status && !isFinishedStatus(item.status); }), idx = 0;
+  for (var i = 0; i < eligible.length; i++) {
+    var job = eligible[i], dur = Number(job.duration) || 10, placed = false;
+    for (var attempt = 0; attempt < LINES.length; attempt++) {
+      var ln = LINES[(idx + attempt) % LINES.length], sp = calcJobSpanWithBreaks(lineEndCursors[ln], dur, breaks);
+      if (sp.endMins <= bounds.endMins) { lineAssignments[ln].push(job); lineEndCursors[ln] = sp.endMins + bufferMins; idx = (idx + attempt + 1) % LINES.length; placed = true; break; }
+    }
+    if (!placed) break;
+  }
+  enforceUniqueJobsEverywhere(); markUnsaved(); renderPool(); renderGantt(); updateDashboardKpi();
+  showUiToast('จัดคิวเรียบร้อยแล้ว', 'info');
+}
+function clearPlan(silent) { if (!silent && !canEditPlan()) return; LINES.forEach(function(ln) { lineAssignments[ln] = []; }); if (!silent) { markUnsaved(); showUiToast('ล้างแผนบนหน้าจอแล้ว', 'warning'); } renderPool(); renderGantt(); updateDashboardKpi(); }
+
+function deleteCurrentDatePlan() {
+  if (!canEditPlan()) return;
+  var targetDate = getCurrentPlanDateKey(); if (!targetDate) return;
+  showConfirmDialog('ยืนยันลบแผนของวันที่เลือกใช่หรือไม่?', function() {
+    runServer('deletePlanByDate', [targetDate, getCurrentUsername()], 'กำลังดำเนินการ...', function() {
+      clearPlan(true); clearUnsaved();
+      callApi('getPlannedKeysBeforeDate', [targetDate]).then(function(prevKeys) { previousPlannedKeys = normalizePlannedKeyList(prevKeys); renderPool(); updateDashboardKpi(); });
+      showUiToast('ลบเรียบร้อยแล้ว', 'success');
+    });
+  }, { title: 'ยืนยันการลบแผน', okText: 'ลบแผน', danger: true });
+}
+
+function savePlanToSheet() {
+  if (!canEditPlan()) return;
+  var planDate = document.getElementById('planDate').value;
+  if (!planDate) { showUiToast('กรุณาเลือกวันที่ก่อน', 'warning'); return; }
+  saveScheduleConfigForDate(planDate); saveLinesToStorageForDate(planDate);
+  var rowsToSave = [];
+  LINES.forEach(function(ln) { (lineAssignments[ln] || []).forEach(function(job, seq) { var sc = getJobScheduleForExport(job); rowsToSave.push({ line: ln, seq: seq + 1, palletNo: job.palletNo, jobNo: job.jobNo, partNo: job.partNo, name: job.name, qty: job.qty, secPerUnit: job.secPerUnit || 0, tykp: job.tykp, duration: job.duration, startTime: sc.startStr || '', endTime: sc.endStr || '', remark: job.splitRemark || '' }); }); });
+  if (!rowsToSave.length) { showUiToast('ยังไม่มีรายการในไลน์', 'warning'); return; }
+  runServer('saveProductionPlan', [{ planDate: planDate, actor: getCurrentUsername(), rows: rowsToSave }], 'กำลังบันทึก...', function() {
+    clearUnsaved();
+    callApi('getPlannedKeysBeforeDate', [planDate]).then(function(prevKeys) { previousPlannedKeys = normalizePlannedKeyList(prevKeys); renderPool(); updateDashboardKpi(); });
+    showUiToast('บันทึกเรียบร้อยแล้ว', 'success');
+  });
+}
+
+function openHistoryModal() {
+  var sel = document.getElementById('historyDateSelect'), info = document.getElementById('historyInfoText');
+  sel.innerHTML = '<option value="">กำลังโหลด...</option>'; info.textContent = '';
+  if (historyModalInstance) historyModalInstance.show();
+  runServer('getSavedPlanDates', [], 'กำลังโหลด...', function(dates) {
+    sel.innerHTML = ''; if (!dates || !dates.length) { sel.innerHTML = '<option value="">ไม่มีข้อมูล</option>'; return; }
+    dates.forEach(function(item) { var opt = document.createElement('option'); opt.value = item.date; opt.textContent = item.date + ' (' + item.count + ')'; sel.appendChild(opt); });
+    info.textContent = 'พบ ' + dates.length + ' รายการ';
+  });
+}
+
+function deleteHistoryPlan() {
+  if (!canEditPlan()) return;
+  var targetDate = document.getElementById('historyDateSelect').value; if (!targetDate) return;
+  showConfirmDialog('ยืนยันลบข้อมูลวันที่เลือกใช่หรือไม่?', function() {
+    runServer('deletePlanByDate', [targetDate, getCurrentUsername()], 'กำลังลบ...', function() {
+      showUiToast('ลบเรียบร้อยแล้ว', 'warning');
+      if (document.getElementById('planDate').value === targetDate) { clearPlan(true); clearUnsaved(); }
+      openHistoryModal();
+    });
+  }, { title: 'ยืนยันการลบข้อมูล', okText: 'ลบข้อมูล', danger: true });
+}
+
+function applyHistoryPlan() {
+  var targetDate = document.getElementById('historyDateSelect').value; if (!targetDate) return;
+  runServer('loadPlanByDate', [targetDate], 'กำลังโหลด...', function(savedRows) {
+    document.getElementById('planDate').value = targetDate; lastConfirmedPlanDate = targetDate; clearUnsaved();
+    applyScheduleConfigToInputs(targetDate); applyLinesForSelectedDate(targetDate); clearPlan(true); applySavedRowsToLines(savedRows, targetDate);
+    enforceUniqueJobsEverywhere(); applySavedPartSecOverrides(); if (historyModalInstance) historyModalInstance.hide(); renderPool(); renderGantt(); updateDashboardKpi();
+    document.getElementById('statusMsg').textContent = 'พร้อมใช้งาน';
+    showUiToast('โหลดเรียบร้อยแล้ว', 'info');
+  });
+}
+
+function openSearchPlanModal() {
+  if (!searchPlanModalInstance) { var el = document.getElementById('searchPlanModal'); if (el && window.bootstrap) searchPlanModalInstance = new bootstrap.Modal(el); }
+  var monthInput = document.getElementById('searchPlanMonth');
+  if (monthInput && !monthInput.value) monthInput.value = getCurrentPlanDateKey().slice(0, 7);
+  if (searchPlanModalInstance) searchPlanModalInstance.show();
+  setTimeout(function() { var kw = document.getElementById('searchPlanKeyword'); if (kw) kw.focus(); }, 200);
+}
+
+function executeSearchPlan() {
+  var kw = (document.getElementById('searchPlanKeyword').value || '').trim();
+  var ym = (document.getElementById('searchPlanMonth').value || '').trim() || 'ALL';
+  if (!kw) { showUiToast('กรุณากรอกคำค้นหา', 'warning'); return; }
+  var tbody = document.getElementById('searchPlanTableBody'), summary = document.getElementById('searchPlanSummary');
+  summary.textContent = 'กำลังค้นหา...';
+  runServer('searchPlannedJobs', [kw, ym], 'กำลังค้นหา...', function(rows) {
+    if (!rows || !rows.length) {
+      summary.textContent = 'ไม่พบรายการ';
+      tbody.innerHTML = '<tr><td colspan="9" class="text-center text-muted py-3">ไม่พบรายการ</td></tr>';
+      return;
+    }
+    summary.textContent = 'พบ ' + rows.length + ' รายการ';
+    tbody.innerHTML = rows.map(function(r) {
+      var timeText = (normalizeTimeDisplay(r.startTime) || '-') + ' - ' + (normalizeTimeDisplay(r.endTime) || '-');
+      return '<tr><td><b>' + escapeHtml(r.planDate) + '</b></td><td><span class="badge bg-info text-dark">' + escapeHtml(r.line || '-') + '</span></td>' +
+        '<td class="small">' + escapeHtml(timeText) + '</td><td><b>' + escapeHtml(r.jobNo || '-') + '</b></td><td class="text-primary">' + escapeHtml(r.partNo || '-') + '</td>' +
+        '<td>' + escapeHtml(r.name || '-') + '</td><td class="text-end">' + (Number(r.qty) || 0).toLocaleString() + '</td><td class="small text-muted">' + escapeHtml(r.remark || '') + '</td>' +
+        '<td><button type="button" class="btn btn-outline-primary btn-sm py-0 px-2" onclick="jumpToPlanDate(\'' + escapeJsAttr(r.planDate) + '\')">เปิดดู</button></td></tr>';
+    }).join('');
+  });
+}
+
+function proceedJumpToPlanDate(dateStr) {
+  if (searchPlanModalInstance) searchPlanModalInstance.hide();
+  document.getElementById('planDate').value = dateStr;
+  lastConfirmedPlanDate = dateStr; clearUnsaved();
+  applyScheduleConfigToInputs(dateStr); applyLinesForSelectedDate(dateStr); clearPlan(true);
+  setBusyState(true, 'กำลังโหลดแผน...');
+  fetchDatePlanBundle(dateStr)
+    .then(function() { document.getElementById('statusMsg').textContent = 'พร้อมใช้งาน'; })
+    .finally(function() { setBusyState(false); });
+}
+
+function jumpToPlanDate(dateStr) {
+  if (!dateStr) return;
+  if (hasUnsavedChanges) {
+    showConfirmDialog('มีการแก้ไขที่ยังไม่ได้บันทึก ต้องการเปลี่ยนวันที่ใช่หรือไม่?', function() { proceedJumpToPlanDate(dateStr); }, { title: 'ยืนยันการเปลี่ยนวันที่', okText: 'เปิดดู' });
+    return;
+  }
+  proceedJumpToPlanDate(dateStr);
+}
+
+async function exportExcelForm() {
+  try {
+    if (typeof ExcelJS === 'undefined') { showUiToast('ไม่พร้อมใช้งาน', 'danger'); return; }
+    var planDate = document.getElementById('planDate').value || new Date().toISOString().slice(0, 10);
+    var partsDate = planDate.split('-');
+    var thaiDisplayDate = partsDate.length === 3 ? (partsDate[2] + '/' + partsDate[1] + '/' + partsDate[0]) : planDate;
+    var plannerName = getCurrentUsername() || 'planner';
+
+    var exportLines = LINES.slice();
+    var activeLines = exportLines.filter(function(ln) { return (lineAssignments[ln] || []).length > 0; });
+    if (!activeLines.length) { showUiToast('ยังไม่มีรายการในไลน์', 'warning'); return; }
+
+    setBusyState(true, 'กำลังสร้างไฟล์...');
+    var workbook = new ExcelJS.Workbook();
+    var fontMain = { name: 'Tahoma', size: 10 }, fontBold = { name: 'Tahoma', size: 10, bold: true }, fontTitle = { name: 'Tahoma', size: 14, bold: true };
+    var thinBorder = { top: { style: 'thin' }, left: { style: 'thin' }, bottom: { style: 'thin' }, right: { style: 'thin' } };
+
+    function formatTimeWithSec(tStr) { if (!tStr) return ''; var norm = normalizeTimeDisplay(tStr); return norm.length === 5 ? norm + ':00' : norm; }
+    function buildExcelRemark(job, isUrg) { var parts = []; if (isUrg) parts.push('งานด่วน'); if (job && job.splitRemark) parts.push(job.splitRemark); return parts.join(' | '); }
+
+    var usedSheetNames = {};
+    function getUniqueSheetName(rawName) {
+      var base = String(rawName || 'Line').replace(/[\\/?*[\]:]/g, '').trim().slice(0, 31) || 'Line', name = base, count = 1;
+      while (usedSheetNames[name.toLowerCase()]) { var suffix = '_' + count++; name = base.slice(0, 31 - suffix.length) + suffix; }
+      usedSheetNames[name.toLowerCase()] = true; return name;
+    }
+
+    exportLines.forEach(function(lineName) {
+      var items = lineAssignments[lineName] || [];
+      var totalQty = items.reduce(function(sum, it) { return sum + (Number(it.qty) || 0); }, 0);
+      var ws = workbook.addWorksheet(getUniqueSheetName(lineName), { pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 1 } });
+      ws.columns = [{ width: 6 }, { width: 16 }, { width: 26 }, { width: 11 }, { width: 11 }, { width: 10 }, { width: 11 }, { width: 11 }, { width: 10 }, { width: 14 }, { width: 14 }, { width: 18 }, { width: 24 }];
+      ws.getRow(1).height = 32; ws.mergeCells('A1:I1'); ws.getCell('A1').value = 'PLAN PACKING : ' + lineName; ws.getCell('A1').font = fontTitle; ws.getCell('A1').alignment = { vertical: 'middle', horizontal: 'center' };
+      ws.mergeCells('J1:K1'); ws.getCell('J1').value = thaiDisplayDate; ws.getCell('J1').font = { name: 'Tahoma', size: 11, bold: true }; ws.getCell('J1').alignment = { vertical: 'middle', horizontal: 'center' };
+      ws.mergeCells('L1:M1'); ws.getCell('L1').value = 'แผ่นที่ 1/1'; ws.getCell('L1').font = fontBold; ws.getCell('L1').alignment = { vertical: 'middle', horizontal: 'center' };
+      ws.getRow(2).height = 24; ws.mergeCells('A2:C2'); ws.getCell('A2').value = 'ผู้วางแผน ' + plannerName; ws.getCell('A2').font = fontMain;
+      ws.mergeCells('D2:F2'); ws.getCell('D2').value = 'พนักงานแพ็ค 1 : ____________________'; ws.getCell('D2').font = fontMain;
+      ws.mergeCells('G2:J2'); ws.getCell('G2').value = 'พนักงานแพ็ค 2 : ____________________'; ws.getCell('G2').font = fontMain;
+      ws.mergeCells('K2:M2'); ws.getCell('K2').value = 'พนักงานแพ็ค 3 : ____________________'; ws.getCell('K2').font = fontMain;
+      ws.getRow(3).height = 24; ws.mergeCells('A3:F3'); ws.getCell('A3').value = 'Plan : ' + totalQty.toLocaleString() + ' ชิ้น , ' + items.length + ' รายการ'; ws.getCell('A3').font = fontBold;
+      ws.mergeCells('G3:M3'); ws.getCell('G3').value = 'Actual : _______________________ ชิ้น , _______________________ รายการ'; ws.getCell('G3').font = fontBold;
+      ws.getRow(4).height = 22; ws.getRow(5).height = 24;
+      ws.mergeCells('A4:A5'); ws.getCell('A4').value = 'No.'; ws.mergeCells('B4:B5'); ws.getCell('B4').value = 'Part number'; ws.mergeCells('C4:C5'); ws.getCell('C4').value = 'Parts name';
+      ws.mergeCells('D4:F4'); ws.getCell('D4').value = 'Plan'; ws.mergeCells('G4:I4'); ws.getCell('G4').value = 'Actual';
+      ws.mergeCells('J4:J5'); ws.getCell('J4').value = 'รหัสอะไหล่\nที่ชิ้นงาน'; ws.mergeCells('K4:K5'); ws.getCell('K4').value = 'รหัส label';
+      ws.mergeCells('L4:L5'); ws.getCell('L4').value = 'เลขที่เอกสาร\n(Receiving tag)'; ws.mergeCells('M4:M5'); ws.getCell('M4').value = 'บันทึกความผิดปกติ';
+      ws.getCell('D5').value = 'Start'; ws.getCell('E5').value = 'End'; ws.getCell('F5').value = 'Volume'; ws.getCell('G5').value = 'Start'; ws.getCell('H5').value = 'End'; ws.getCell('I5').value = 'Volume';
+      for (var r = 1; r <= 5; r++) for (var c = 1; c <= 13; c++) { var cell = ws.getRow(r).getCell(c); cell.border = thinBorder; if (r >= 4) { cell.font = fontBold; cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true }; cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } }; } }
+      items.forEach(function(job, idx) {
+        var rowNum = 6 + idx, sc = getJobScheduleForExport(job), row = ws.getRow(rowNum), isUrg = isUrgentJob(job), remarkText = buildExcelRemark(job, isUrg);
+        row.height = 22;
+        row.getCell(1).value = idx + 1; row.getCell(2).value = job.partNo || ''; row.getCell(3).value = job.name || '';
+        row.getCell(4).value = formatTimeWithSec(sc.startStr); row.getCell(5).value = formatTimeWithSec(sc.endStr);
+        row.getCell(6).value = Number(job.qty) || 0; row.getCell(6).numFmt = '#,##0';
+        row.getCell(12).value = job.jobNo || ''; row.getCell(13).value = remarkText;
+        for (var c = 1; c <= 13; c++) { var cell = row.getCell(c); cell.font = (remarkText && c === 13) ? fontBold : fontMain; cell.border = thinBorder; cell.alignment = { vertical: 'middle', horizontal: (c === 3 || c === 13) ? 'left' : 'center' }; }
+      });
+    });
+
+    var qcSheet = workbook.addWorksheet(getUniqueSheetName('QC-Supply'), { pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 1 } });
+    qcSheet.columns = [{ width: 7 }, { width: 7 }, { width: 15 }, { width: 24 }, { width: 10 }, { width: 10 }, { width: 9 }, { width: 11 }, { width: 11 }, { width: 12 }, { width: 4.5 }, { width: 4.5 }, { width: 4.5 }, { width: 4.5 }, { width: 4.5 }, { width: 4.5 }, { width: 4.5 }, { width: 4.5 }, { width: 4.5 }, { width: 4.5 }, { width: 18 }, { width: 9 }];
+    qcSheet.getRow(1).height = 28; qcSheet.mergeCells('A1:V1'); qcSheet.getCell('A1').value = 'Check List การตรวจสอบคุณภาพการ Packing'; qcSheet.getCell('A1').font = fontTitle; qcSheet.getCell('A1').alignment = { vertical: 'middle', horizontal: 'center' };
+    qcSheet.getRow(2).height = 22; qcSheet.mergeCells('A2:D2'); qcSheet.getCell('A2').value = 'ผู้ออกแผน : ' + plannerName + ' Sign : ____________'; qcSheet.mergeCells('E2:J2'); qcSheet.getCell('E2').value = 'Supply APLL : ________________________'; qcSheet.mergeCells('K2:T2'); qcSheet.getCell('K2').value = 'QC APLL : ________________________'; qcSheet.mergeCells('U2:V2'); qcSheet.getCell('U2').value = 'วันที่ : ' + thaiDisplayDate;
+    qcSheet.getRow(3).height = 22; qcSheet.getRow(4).height = 85;
+    [{ range: 'A3:A4', text: 'Line' }, { range: 'B3:B4', text: 'Item No' }, { range: 'C3:C4', text: 'Part No.' }, { range: 'D3:D4', text: 'Part name' }, { range: 'E3:E4', text: 'Start' }, { range: 'F3:F4', text: 'End' }, { range: 'G3:G4', text: 'Volume' }, { range: 'H3:H4', text: 'Booking\nArea' }, { range: 'I3:I4', text: 'Checking\ntime\n/Supply\ntime' }, { range: 'J3:J4', text: 'จำนวนที่ส่งมอบ :\nQC ท้ายไลน์\nSupply หัวไลน์' }].forEach(function(h) { qcSheet.mergeCells(h.range); qcSheet.getCell(h.range.split(':')[0]).value = h.text; });
+    qcSheet.mergeCells('K3:T3'); qcSheet.getCell('K3').value = 'บรรจุภัณฑ์ถูกต้อง';
+    ['เทียบกับงานตัวอย่าง', 'ความถูกต้องของ Label', 'step การแพ็คถูกต้อง', 'ซีลกันสนิมตาม STD', 'สติ๊กเกอร์เพิ่มเติม', 'จุดสังเกตุตาม STD', 'สุ่มเช็คการนับจำนวน 3%', 'สุ่มชั่งน้ำหนัก', 'การจัดเรียงบนพาเลท', 'วัดชิ้นงาน'].forEach(function(txt, i) { var cell = qcSheet.getRow(4).getCell(11 + i); cell.value = txt; cell.alignment = { vertical: 'middle', horizontal: 'center', textRotation: 90, wrapText: true }; });
+    qcSheet.mergeCells('U3:V3'); qcSheet.getCell('U3').value = 'บันทึกความผิดปกติ'; qcSheet.getCell('U4').value = 'รายละเอียด'; qcSheet.getCell('V4').value = 'SKC\nรับทราบ';
+    for (var r = 1; r <= 4; r++) for (var c = 1; c <= 22; c++) { var cell = qcSheet.getRow(r).getCell(c); cell.border = thinBorder; if (r === 2) { cell.font = fontMain; cell.alignment = { vertical: 'middle', horizontal: 'left' }; } else if (r >= 3) { cell.font = { name: 'Tahoma', size: 8.5, bold: true }; if (!(r === 4 && c >= 11 && c <= 20)) cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true }; cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } }; } }
+
+    var qcRowIdx = 5;
+    activeLines.forEach(function(lineName) {
+      var lineShort = lineName.replace(/^Line\s*/i, ''), items = lineAssignments[lineName] || [];
+      items.forEach(function(job, idx) {
+        var sc = getJobScheduleForExport(job), row = qcSheet.getRow(qcRowIdx++), isUrg = isUrgentJob(job), remarkText = buildExcelRemark(job, isUrg);
+        row.height = 20;
+        row.getCell(1).value = lineShort; row.getCell(2).value = idx + 1; row.getCell(3).value = job.partNo || ''; row.getCell(4).value = job.name || '';
+        row.getCell(5).value = formatTimeWithSec(sc.startStr); row.getCell(6).value = formatTimeWithSec(sc.endStr);
+        row.getCell(7).value = Number(job.qty) || 0; row.getCell(7).numFmt = '#,##0'; row.getCell(8).value = job.palletNo || ''; row.getCell(21).value = remarkText;
+        for (var c = 1; c <= 22; c++) { var cell = row.getCell(c); cell.font = (remarkText && c === 21) ? { name: 'Tahoma', size: 9, bold: true } : { name: 'Tahoma', size: 9 }; cell.border = thinBorder; cell.alignment = { vertical: 'middle', horizontal: c === 4 ? 'left' : 'center' }; }
+      });
+    });
+
+    var buffer = await workbook.xlsx.writeBuffer();
+    var blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    var fileName = 'Production_Plan_' + planDate + '.xlsx';
+    var url = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = url; a.download = fileName; document.body.appendChild(a); a.click();
+    setTimeout(function() { document.body.removeChild(a); URL.revokeObjectURL(url); }, 100);
+    showUiToast('ส่งออกไฟล์เรียบร้อยแล้ว', 'success');
+  } catch (err) {
+    showUiToast('ส่งออกไม่สำเร็จ', 'danger');
+  } finally {
+    setBusyState(false);
+  }
+}
+</script>
+</body>
+</html>
