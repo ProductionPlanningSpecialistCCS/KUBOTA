@@ -29,19 +29,41 @@
     margin: 0;
   }
 
-  .top-bar, .control-bar, .break-bar {
+  .top-bar, .kpi-bar, .control-bar, .break-bar {
     backdrop-filter: blur(8px);
     padding: 8px 14px;
     border-bottom: 1px solid var(--border-soft);
     box-shadow: 0 2px 10px rgba(30, 58, 138, 0.08);
   }
   .top-bar { background: linear-gradient(90deg, #e0ecfc 0%, #e8f1fe 55%, #dff3ef 100%); }
+  .kpi-bar {
+    background: linear-gradient(90deg, #eef4fd 0%, #e7f0fb 55%, #e6f5f1 100%);
+    padding: 6px 14px;
+  }
   .control-bar { background: linear-gradient(90deg, #e7effb 0%, #edf2fa 100%); }
   .break-bar {
     background: linear-gradient(90deg, #f3ecdc 0%, #e9eff8 50%, #e3f2ee 100%);
     border-bottom-color: #c5d1e3;
     padding: 6px 14px;
   }
+
+  .kpi-card {
+    background: #f8fbff;
+    border: 1px solid #bfd0e8;
+    border-radius: 10px;
+    padding: 5px 12px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 205px;
+    box-shadow: 0 2px 6px rgba(30, 58, 138, 0.06);
+  }
+  .kpi-card.planned { border-left: 4px solid #0d6efd; }
+  .kpi-card.pending { border-left: 4px solid #d97706; }
+  .kpi-card.total   { border-left: 4px solid #0f766e; }
+  .kpi-title { font-size: 0.7rem; color: var(--text-muted); font-weight: 700; line-height: 1.1; }
+  .kpi-value { font-size: 0.92rem; font-weight: 800; color: #0f172a; line-height: 1.2; }
+  .kpi-sub   { font-size: 0.68rem; color: #475569; }
 
   .top-bar .form-control, .control-bar .form-control, .control-bar .form-select,
   .break-bar .form-control, .pool-panel .form-select {
@@ -59,7 +81,7 @@
     display: flex;
     gap: 10px;
     padding: 10px;
-    height: calc(100vh - 134px);
+    height: calc(100vh - 184px);
     overflow: hidden;
   }
   .gantt-panel {
@@ -160,7 +182,7 @@
   .modal-footer { background-color: #dfe9f6; border-top: 1px solid var(--border-soft); }
 
   #loadingOverlay { display: none; position: fixed; inset: 0; background: rgba(30, 58, 138, 0.28); backdrop-filter: blur(2px); z-index: 2000; align-items: center; justify-content: center; }
-  #uiToastContainer { position: fixed; top: 18px; right: 18px; z-index: 4000; display: flex; flex-direction: column; gap: 10px; pointer-events: none; max-width: min(360px, calc(100vw - 32px)); }
+  #uiToastContainer { position: fixed; top: 18px; right: 18px; z-index: 6000; display: flex; flex-direction: column; gap: 10px; pointer-events: none; max-width: min(360px, calc(100vw - 32px)); }
   .ui-toast { pointer-events: auto; display: flex; align-items: center; gap: 10px; background: #eef4fc; color: #0f172a; border: 1px solid #93c5fd; border-left: 4px solid #0284c7; border-radius: 12px; padding: 12px 16px; box-shadow: 0 12px 28px rgba(30, 58, 138, 0.2); font-size: 0.84rem; font-weight: 500; }
   .ui-toast-icon { width: 24px; height: 24px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; font-size: 0.78rem; }
 
@@ -193,9 +215,10 @@
   <div class="d-flex gap-1 flex-wrap align-items-center">
     <div class="input-group input-group-sm" style="width: 195px;">
       <span class="input-group-text bg-light fw-bold">ผู้ใช้</span>
-      <input type="text" id="plannerName" class="form-control" value="chanchai.d" placeholder="ชื่อผู้ใช้" oninput="onPlannerIdentityChange()">
+      <input type="text" id="plannerName" class="form-control" value="planner" placeholder="ชื่อผู้ใช้" oninput="onPlannerIdentityChange()">
     </div>
-    <span class="badge bg-danger" id="roleBadge">สิทธิ์: สิทธิ์สูงสุด</span>
+    <span class="badge bg-secondary" id="roleBadge">สิทธิ์: ดูอย่างเดียว</span>
+    <button class="btn btn-outline-danger btn-sm d-none" id="btnAdminAuth" onclick="openAdminAuthModal()"><i class="fa-solid fa-lock me-1"></i>รหัส Admin</button>
     <button class="btn btn-outline-dark btn-sm d-none" id="btnOpenPermissions" onclick="openPermissionsModal()"><i class="fa-solid fa-user-shield me-1"></i>เปิดสิทธิ์การใช้งาน</button>
     <button class="btn btn-outline-primary btn-sm" id="btnAddLine" onclick="addNewLine()"><i class="fa-solid fa-plus me-1"></i>เพิ่มไลน์</button>
     <button class="btn btn-outline-secondary btn-sm" id="btnResetLines" onclick="resetLinesToDefault()"><i class="fa-solid fa-arrows-rotate me-1"></i>รีเซ็ตไลน์</button>
@@ -208,6 +231,32 @@
     <button class="btn btn-outline-dark btn-sm" onclick="loadData()"><i class="fa-solid fa-rotate me-1"></i>Refresh</button>
     <button class="btn btn-primary btn-sm" id="btnSavePlan" onclick="savePlanToSheet()"><i class="fa-solid fa-floppy-disk me-1"></i>Save</button>
     <button class="btn btn-success btn-sm" onclick="exportExcelForm()"><i class="fa-solid fa-file-excel me-1"></i>Export Excel</button>
+  </div>
+</div>
+
+<!-- Dashboard KPI: งานที่วางแผนแล้ว / รอวางแผน (รายการ / ชิ้น) -->
+<div class="kpi-bar d-flex flex-wrap align-items-center gap-2" id="kpiSummaryBar">
+  <div class="kpi-card planned">
+    <i class="fa-solid fa-calendar-check text-primary fs-5"></i>
+    <div>
+      <div class="kpi-title">งานที่วางแผนแล้ว</div>
+      <div class="kpi-value"><span id="kpiPlannedJobs">0</span> รายการ / <span id="kpiPlannedQty">0</span> ชิ้น</div>
+    </div>
+  </div>
+  <div class="kpi-card pending">
+    <i class="fa-solid fa-hourglass-half text-warning fs-5"></i>
+    <div>
+      <div class="kpi-title">งานรอวางแผน</div>
+      <div class="kpi-value"><span id="kpiPendingJobs">0</span> รายการ / <span id="kpiPendingQty">0</span> ชิ้น</div>
+    </div>
+  </div>
+  <div class="kpi-card total">
+    <i class="fa-solid fa-chart-pie text-success fs-5"></i>
+    <div>
+      <div class="kpi-title">ยอดรวมทั้งหมด</div>
+      <div class="kpi-value"><span id="kpiTotalJobs">0</span> รายการ / <span id="kpiTotalQty">0</span> ชิ้น</div>
+      <div class="kpi-sub">วางแผนแล้ว <b id="kpiPlannedPct">0%</b></div>
+    </div>
   </div>
 </div>
 
@@ -323,7 +372,28 @@
   </div>
 </div>
 
-<!-- Modals (คงโครงสร้างเดิม) -->
+<!-- Modal ยืนยันรหัส Admin สูงสุด -->
+<div class="modal fade" id="adminAuthModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-sm">
+    <div class="modal-content">
+      <div class="modal-header bg-danger text-white py-2">
+        <h6 class="modal-title fw-bold"><i class="fa-solid fa-user-shield me-2"></i>รหัส Admin สูงสุด</h6>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div class="small text-muted mb-2">บัญชี: <b>chanchai.d</b></div>
+        <label class="form-label small fw-bold">รหัสผ่าน</label>
+        <input type="password" id="adminAuthPass" class="form-control form-control-sm" autocomplete="current-password" onkeydown="if(event.key==='Enter') submitAdminAuth()">
+      </div>
+      <div class="modal-footer py-2">
+        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">ยกเลิก</button>
+        <button type="button" class="btn btn-danger btn-sm" onclick="submitAdminAuth()">ยืนยัน</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modals -->
 <div class="modal fade" id="jobDetailModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered">
     <div class="modal-content">
@@ -498,6 +568,9 @@
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 <script>
 var API_URL = 'https://script.google.com/macros/s/AKfycbxoUvx-4RR5DfiSFqB-EWzbF5ruF_iX-wTRnKTRP3CuikJIooQVxsLK4x85JMrAng5n/exec';
+var SUPER_ADMIN_USER = 'chanchai.d';
+var adminSessionToken = '';
+var isSuperAdminVerified = false;
 
 function escapeHtml(val) {
   return String(val == null ? '' : val)
@@ -507,7 +580,6 @@ function escapeHtml(val) {
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 }
-
 function escapeJsAttr(val) {
   return String(val == null ? '' : val).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 }
@@ -522,7 +594,6 @@ function showUiToast(message, type) {
     info:    { color: '#0284c7', bg: 'rgba(2,132,199,0.16)', icon: 'fa-circle-info' }
   };
   var cfg = map[type] || map.info;
-
   var el = document.createElement('div');
   el.className = 'ui-toast';
   el.style.borderLeftColor = cfg.color;
@@ -531,7 +602,6 @@ function showUiToast(message, type) {
       '<i class="fa-solid ' + cfg.icon + '"></i>' +
     '</span>' +
     '<span>' + escapeHtml(message) + '</span>';
-
   box.appendChild(el);
   setTimeout(function() {
     el.style.opacity = '0';
@@ -545,35 +615,24 @@ function showConfirmDialog(message, onConfirm, options) {
   var opts = options || {};
   var old = document.getElementById('customConfirmBackdrop');
   if (old) old.remove();
-
   var backdrop = document.createElement('div');
   backdrop.id = 'customConfirmBackdrop';
   backdrop.style.cssText =
     'position:fixed;inset:0;z-index:4500;background:rgba(30,58,138,0.35);' +
     'backdrop-filter:blur(2px);display:flex;align-items:center;justify-content:center;padding:16px;';
-
   var card = document.createElement('div');
   card.style.cssText =
     'width:100%;max-width:380px;background:#eef4fc;color:#1e293b;border-radius:16px;' +
     'box-shadow:0 20px 44px rgba(15,23,42,0.28);overflow:hidden;border:1px solid #93c5fd;';
-
   card.innerHTML =
-    '<div style="padding:18px 20px 10px;font-weight:700;font-size:0.95rem;color:#1e3a8a;">' +
-      escapeHtml(opts.title || 'ยืนยันการทำรายการ') +
-    '</div>' +
-    '<div style="padding:0 20px 18px;font-size:0.86rem;color:#334155;line-height:1.5;">' +
-      escapeHtml(message) +
-    '</div>' +
+    '<div style="padding:18px 20px 10px;font-weight:700;font-size:0.95rem;color:#1e3a8a;">' + escapeHtml(opts.title || 'ยืนยันการทำรายการ') + '</div>' +
+    '<div style="padding:0 20px 18px;font-size:0.86rem;color:#334155;line-height:1.5;">' + escapeHtml(message) + '</div>' +
     '<div style="display:flex;justify-content:flex-end;gap:8px;padding:12px 16px;background:#dbeafe;border-top:1px solid #bfdbfe;">' +
       '<button type="button" id="btnConfirmCancel" class="btn btn-outline-secondary btn-sm px-3">ยกเลิก</button>' +
-      '<button type="button" id="btnConfirmOk" class="btn ' + (opts.danger ? 'btn-danger' : 'btn-primary') + ' btn-sm px-3">' +
-        escapeHtml(opts.okText || 'ยืนยัน') +
-      '</button>' +
+      '<button type="button" id="btnConfirmOk" class="btn ' + (opts.danger ? 'btn-danger' : 'btn-primary') + ' btn-sm px-3">' + escapeHtml(opts.okText || 'ยืนยัน') + '</button>' +
     '</div>';
-
   backdrop.appendChild(card);
   document.body.appendChild(backdrop);
-
   backdrop.querySelector('#btnConfirmCancel').onclick = function() { backdrop.remove(); };
   backdrop.querySelector('#btnConfirmOk').onclick = function() {
     backdrop.remove();
@@ -586,7 +645,7 @@ function callApi(fnName, args) {
     method: 'POST',
     redirect: 'follow',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({ action: fnName, args: args || [] })
+    body: JSON.stringify({ action: fnName, args: args || [], token: adminSessionToken })
   })
   .then(function(res) {
     if (!res.ok) throw new Error('API_ERROR');
@@ -660,9 +719,9 @@ var savedScheduleMap = {};
 var previousPlannedKeys = [];
 var sameDatePlannedKeys = [];
 var pendingOvertimeInfo = null;
-var overtimeModalInstance = null, historyModalInstance = null, searchPlanModalInstance = null, jobDetailModalInstance = null, permissionsModalInstance = null;
+var overtimeModalInstance = null, historyModalInstance = null, searchPlanModalInstance = null, jobDetailModalInstance = null, permissionsModalInstance = null, adminAuthModalInstance = null;
 var permissionsMap = { 'chanchai.d': { username: 'chanchai.d', role: 'admin' } };
-var currentUserRole = 'admin';
+var currentUserRole = 'viewer';
 var clickTimer = null;
 var hasUnsavedChanges = false;
 var suppressDateChangeGuard = false;
@@ -672,25 +731,37 @@ var onlyUrgentMode = false;
 var isServerBusy = false;
 
 function normalizeUserKey(u) { return String(u || '').trim().toLowerCase(); }
-function getCurrentUsername() { var el = document.getElementById('plannerName'); return (el && el.value ? el.value : 'chanchai.d').trim(); }
+function getCurrentUsername() { var el = document.getElementById('plannerName'); return (el && el.value ? el.value : '').trim(); }
 function resolveUserRole(username) {
   var key = normalizeUserKey(username);
   if (!key) return 'viewer';
-  if (key === 'chanchai.d') return 'admin';
+  if (key === SUPER_ADMIN_USER) {
+    return (isSuperAdminVerified && adminSessionToken) ? 'admin' : 'viewer';
+  }
   var rec = permissionsMap[key];
-  return (rec && (rec.role === 'admin' || rec.role === 'planner')) ? rec.role : 'viewer';
+  if (!rec) return 'viewer';
+  return rec.role === 'planner' ? 'planner' : 'viewer';
 }
 function canEditPlan() { return currentUserRole === 'admin' || currentUserRole === 'planner'; }
-function canManagePermissions() { return currentUserRole === 'admin'; }
+function canManagePermissions() { return currentUserRole === 'admin' && isSuperAdminVerified; }
 
 function applyRolePermissionsUI() {
   currentUserRole = resolveUserRole(getCurrentUsername());
+  var isSuperName = normalizeUserKey(getCurrentUsername()) === SUPER_ADMIN_USER;
   var badge = document.getElementById('roleBadge');
+  var btnAdminAuth = document.getElementById('btnAdminAuth');
   var btnPerm = document.getElementById('btnOpenPermissions');
+
   if (badge) {
-    if (currentUserRole === 'admin') { badge.className = 'badge bg-danger'; badge.textContent = 'สิทธิ์: สิทธิ์สูงสุด'; }
+    if (currentUserRole === 'admin') { badge.className = 'badge bg-danger'; badge.textContent = 'สิทธิ์: Admin สูงสุด'; }
     else if (currentUserRole === 'planner') { badge.className = 'badge bg-primary'; badge.textContent = 'สิทธิ์: คนวางแผน'; }
-    else { badge.className = 'badge bg-secondary'; badge.textContent = 'สิทธิ์: ดูอย่างเดียว'; }
+    else { badge.className = 'badge bg-secondary'; badge.textContent = isSuperName ? 'รอใส่รหัส Admin' : 'สิทธิ์: ดูอย่างเดียว'; }
+  }
+  if (btnAdminAuth) {
+    btnAdminAuth.classList.toggle('d-none', !isSuperName);
+    btnAdminAuth.innerHTML = isSuperAdminVerified
+      ? '<i class="fa-solid fa-unlock me-1"></i>ปลดล็อกแล้ว'
+      : '<i class="fa-solid fa-lock me-1"></i>รหัส Admin';
   }
   if (btnPerm) btnPerm.classList.toggle('d-none', !canManagePermissions());
 
@@ -704,7 +775,39 @@ function applyRolePermissionsUI() {
   });
 }
 
-function onPlannerIdentityChange() { applyRolePermissionsUI(); }
+function onPlannerIdentityChange() {
+  if (normalizeUserKey(getCurrentUsername()) !== SUPER_ADMIN_USER) {
+    isSuperAdminVerified = false;
+    adminSessionToken = '';
+  }
+  applyRolePermissionsUI();
+}
+
+function openAdminAuthModal() {
+  var passEl = document.getElementById('adminAuthPass');
+  if (passEl) passEl.value = '';
+  if (adminAuthModalInstance) adminAuthModalInstance.show();
+  setTimeout(function() { if (passEl) passEl.focus(); }, 180);
+}
+
+function submitAdminAuth() {
+  var p = (document.getElementById('adminAuthPass').value || '');
+  if (!p) { showUiToast('กรุณากรอกรหัสผ่าน Admin', 'warning'); return; }
+  callApi('verifySuperAdminLogin', [SUPER_ADMIN_USER, p])
+    .then(function(res) {
+      if (!res || !res.ok || res.role !== 'admin' || !res.token) {
+        showUiToast('รหัสผ่าน Admin ไม่ถูกต้อง', 'danger');
+        return;
+      }
+      adminSessionToken = res.token;
+      isSuperAdminVerified = true;
+      permissionsMap[SUPER_ADMIN_USER] = { username: SUPER_ADMIN_USER, role: 'admin' };
+      if (adminAuthModalInstance) adminAuthModalInstance.hide();
+      applyRolePermissionsUI();
+      showUiToast('ยืนยันสิทธิ์ Admin สูงสุดเรียบร้อยแล้ว', 'success');
+    })
+    .catch(function() { showUiToast('ตรวจสอบรหัสผ่านไม่สำเร็จ', 'danger'); });
+}
 
 function loadPermissionsFromSheet() {
   return callApi('getUserPermissionsMap', [])
@@ -716,11 +819,7 @@ function loadPermissionsFromSheet() {
 }
 
 function openPermissionsModal() {
-  if (!canManagePermissions()) { showUiToast('ไม่มีสิทธิ์เข้าถึงเมนูนี้', 'danger'); return; }
-  if (!permissionsModalInstance) {
-    var el = document.getElementById('permissionsModal');
-    if (el && window.bootstrap) permissionsModalInstance = new bootstrap.Modal(el);
-  }
+  if (!canManagePermissions()) { showUiToast('เฉพาะ Admin สูงสุดที่ยืนยันรหัสผ่านแล้วเท่านั้น', 'danger'); return; }
   renderPermissionsTable();
   if (permissionsModalInstance) permissionsModalInstance.show();
 }
@@ -730,7 +829,7 @@ function renderPermissionsTable() {
   if (!tbody) return;
   var keys = Object.keys(permissionsMap).sort();
   tbody.innerHTML = keys.map(function(k) {
-    var rec = permissionsMap[k], isSuper = (k === 'chanchai.d');
+    var rec = permissionsMap[k], isSuper = (k === SUPER_ADMIN_USER);
     var roleText = rec.role === 'admin' ? 'สิทธิ์สูงสุด' : (rec.role === 'planner' ? 'คนวางแผน' : 'ดูอย่างเดียว');
     var delBtn = isSuper
       ? '<span class="text-muted small">หลัก</span>'
@@ -743,13 +842,13 @@ function addOrUpdatePermissionUser() {
   var input = document.getElementById('permUsernameInput'), roleSel = document.getElementById('permRoleSelect');
   var username = (input && input.value ? input.value : '').trim(), key = normalizeUserKey(username);
   if (!key) { showUiToast('กรุณากรอกชื่อผู้ใช้', 'warning'); return; }
-  permissionsMap[key] = { username: username, role: key === 'chanchai.d' ? 'admin' : (roleSel ? roleSel.value : 'planner') };
+  permissionsMap[key] = { username: username, role: key === SUPER_ADMIN_USER ? 'admin' : (roleSel ? roleSel.value : 'planner') };
   input.value = '';
   renderPermissionsTable();
 }
 
 function removePermissionUser(key) {
-  if (key === 'chanchai.d') return;
+  if (key === SUPER_ADMIN_USER) return;
   delete permissionsMap[key];
   renderPermissionsTable();
 }
@@ -757,11 +856,49 @@ function removePermissionUser(key) {
 function savePermissionsToSheet() {
   if (!canManagePermissions()) return;
   var users = Object.keys(permissionsMap).map(function(k) { return permissionsMap[k]; });
-  runServer('saveUserPermissions', [{ actor: getCurrentUsername(), users: users }], 'กำลังบันทึกสิทธิ์...', function() {
+  runServer('saveUserPermissions', [{ actor: SUPER_ADMIN_USER, users: users }], 'กำลังบันทึกสิทธิ์...', function() {
     showUiToast('บันทึกสิทธิ์เรียบร้อยแล้ว', 'success');
     if (permissionsModalInstance) permissionsModalInstance.hide();
     applyRolePermissionsUI();
   });
+}
+
+function updateDashboardKpi() {
+  var plannedJobs = 0, plannedQty = 0;
+  var assignedIds = {}, assignedKeys = {};
+  LINES.forEach(function(ln) {
+    (lineAssignments[ln] || []).forEach(function(job) {
+      plannedJobs += 1;
+      plannedQty += Number(job.qty) || 0;
+      assignedIds[job.id] = true;
+      var k = normalizeJobKey(job);
+      if (k) assignedKeys[k] = true;
+    });
+  });
+
+  var pendingJobs = 0, pendingQty = 0;
+  rawData.forEach(function(item) {
+    if (!item || isProblemJob(item)) return;
+    var k = normalizeJobKey(item);
+    if (assignedIds[item.id] || (k && assignedKeys[k])) return;
+    var isCarry = isCarryOverUnfinishedJob(item);
+    if (!isCarry && (!item.status || isFinishedStatus(item.status))) return;
+    pendingJobs += 1;
+    pendingQty += Number(item.qty) || 0;
+  });
+
+  var totalJobs = plannedJobs + pendingJobs;
+  var totalQty = plannedQty + pendingQty;
+  var pct = totalQty > 0 ? Math.round((plannedQty / totalQty) * 100) : 0;
+
+  var setText = function(id, val) { var el = document.getElementById(id); if (el) el.textContent = val; };
+  setText('kpiPlannedJobs', plannedJobs.toLocaleString());
+  setText('kpiPlannedQty', plannedQty.toLocaleString());
+  setText('kpiPendingJobs', pendingJobs.toLocaleString());
+  setText('kpiPendingQty', pendingQty.toLocaleString());
+  setText('kpiTotalJobs', totalJobs.toLocaleString());
+  setText('kpiTotalQty', totalQty.toLocaleString());
+  setText('kpiPlannedPct', pct + '%');
 }
 
 function setBusyState(busy, msg) {
@@ -911,10 +1048,10 @@ function removeProblemJob(jobId) {
     markUnsaved();
     renderPool();
     renderGantt();
+    updateDashboardKpi();
     showUiToast('ลบรายการเรียบร้อยแล้ว', 'warning');
   }, { title: 'ยืนยันการลบ', okText: 'ลบ', danger: true });
 }
-
 function restoreProblemJob(jobKey) {
   if (!canEditPlan() || !jobKey || !Object.prototype.hasOwnProperty.call(problemJobsMap, jobKey)) return;
   delete problemJobsMap[jobKey];
@@ -922,7 +1059,6 @@ function restoreProblemJob(jobKey) {
   markUnsaved();
   loadData();
 }
-
 function renderProblemRestoreHintHtml() {
   var keys = Object.keys(problemJobsMap);
   if (!keys.length) return '';
@@ -936,10 +1072,7 @@ function renderProblemRestoreHintHtml() {
 
 function isFinishedStatus(st) { return FINISHED_STATUSES_LOWER.indexOf(String(st || '').trim().toLowerCase()) !== -1; }
 function isUrgentJob(item) { var jNo = item && item.jobNo ? String(item.jobNo).trim().toUpperCase() : ''; return !!jNo && urgentJobNos.indexOf(jNo) !== -1; }
-function getJobMatchKey(item) {
-  var jKey = cleanJobKeyStr(item && item.jobNo), pKey = cleanPartKeyClient(item && item.partNo);
-  return (jKey || pKey) ? (jKey + '||' + pKey) : '';
-}
+function getJobMatchKey(item) { var jKey = cleanJobKeyStr(item && item.jobNo), pKey = cleanPartKeyClient(item && item.partNo); return (jKey || pKey) ? (jKey + '||' + pKey) : ''; }
 function getEffectiveStatus(item) {
   var jKey = getBaseJobKey(item), pairKey = getJobMatchKey(item), latest = '';
   if (jKey && Object.prototype.hasOwnProperty.call(latestStatusByKey, jKey)) latest = String(latestStatusByKey[jKey] || '').trim();
@@ -952,7 +1085,6 @@ function isCarryOverUnfinishedJob(item) {
   var eff = getEffectiveStatus(item);
   return !eff || !isFinishedStatus(eff);
 }
-
 function updateFilterButtonsUI() {
   var btnCarry = document.getElementById('btnFilterCarryOver'), btnUrg = document.getElementById('btnFilterUrgent');
   if (btnCarry) { btnCarry.classList.toggle('btn-outline-danger', !onlyCarryOverMode); btnCarry.classList.toggle('btn-danger', onlyCarryOverMode); }
@@ -968,7 +1100,6 @@ function toggleUrgentFilter() {
   if (onlyUrgentMode) onlyCarryOverMode = false;
   updateFilterButtonsUI(); renderPool();
 }
-
 function sortPoolList(list) {
   var mode = document.getElementById('poolSortSelect') ? document.getElementById('poolSortSelect').value : 'default';
   if (!mode || mode === 'default') return list;
@@ -987,7 +1118,6 @@ function sortPoolList(list) {
   });
   return s;
 }
-
 function markUnsaved() { hasUnsavedChanges = true; var b = document.getElementById('unsavedBadge'); if (b) b.classList.remove('d-none'); }
 function clearUnsaved() { hasUnsavedChanges = false; var b = document.getElementById('unsavedBadge'); if (b) b.classList.add('d-none'); }
 window.addEventListener('beforeunload', function(e) { if (hasUnsavedChanges) { e.preventDefault(); e.returnValue = ''; } });
@@ -1048,7 +1178,7 @@ function ensureLinesFromSavedRows(savedRows, dateStr) {
 
 window.onload = function() {
   problemJobsMap = loadProblemJobs();
-  ['overtimeModal','historyModal','searchPlanModal','jobDetailModal','permissionsModal'].forEach(function(id) {
+  ['overtimeModal','historyModal','searchPlanModal','jobDetailModal','permissionsModal','adminAuthModal'].forEach(function(id) {
     var el = document.getElementById(id);
     if (el && window.bootstrap) {
       var inst = new bootstrap.Modal(el);
@@ -1057,6 +1187,7 @@ window.onload = function() {
       if (id === 'searchPlanModal') searchPlanModalInstance = inst;
       if (id === 'jobDetailModal') jobDetailModalInstance = inst;
       if (id === 'permissionsModal') permissionsModalInstance = inst;
+      if (id === 'adminAuthModal') adminAuthModalInstance = inst;
     }
   });
   var todayIso = new Date().toISOString().slice(0, 10);
@@ -1088,6 +1219,7 @@ function addNewLine() {
   markUnsaved();
   updateDateLabel();
   renderGantt();
+  updateDashboardKpi();
   showUiToast('เพิ่มไลน์เรียบร้อยแล้ว', 'info');
 }
 
@@ -1108,6 +1240,7 @@ function removeCustomLine(lineName) {
     updateDateLabel();
     renderPool();
     renderGantt();
+    updateDashboardKpi();
     showUiToast('ลบไลน์เรียบร้อยแล้ว', 'warning');
   }, { title: 'ยืนยันการลบไลน์', okText: 'ลบไลน์', danger: true });
 }
@@ -1126,6 +1259,7 @@ function resetLinesToDefault() {
     updateDateLabel();
     renderPool();
     renderGantt();
+    updateDashboardKpi();
     showUiToast('รีเซ็ตไลน์เรียบร้อยแล้ว', 'info');
   }, { title: 'ยืนยันการรีเซ็ตไลน์', okText: 'รีเซ็ต' });
 }
@@ -1152,7 +1286,6 @@ function normalizeTimeDisplay(val) {
   if (/^\d{1,2}:\d{2}:\d{2}$/.test(s)) return s.slice(0, 5);
   return s;
 }
-
 function getJobScheduleForExport(job) {
   var sc = computedSchedules[job.id];
   if (sc && (sc.startStr || sc.endStr)) return sc;
@@ -1230,6 +1363,7 @@ async function fetchDatePlanBundle(dateStr) {
   applySavedPartSecOverrides();
   renderPool();
   renderGantt();
+  updateDashboardKpi();
 }
 
 function proceedChangePlanDate(selectedDate) {
@@ -1288,6 +1422,7 @@ function loadData() {
       populateFilters();
       renderPool();
       renderGantt();
+      updateDashboardKpi();
       return fetchDatePlanBundle(currentDate);
     })
     .then(function() {
@@ -1418,7 +1553,7 @@ function onScheduleParamChange() {
     }
     lineAssignments[ln] = kept;
   });
-  renderPool(); renderGantt();
+  renderPool(); renderGantt(); updateDashboardKpi();
   if (overflowFound) openOvertimeModal(overflowFound);
 }
 
@@ -1483,7 +1618,7 @@ function saveJobTimingEdit(jobId) {
   if (isNaN(newQty) || newQty < 0 || isNaN(newSec) || newSec < 0 || isNaN(newDur) || newDur <= 0) return;
   info.job.qty = newQty; info.job.secPerUnit = newSec; info.job.duration = Math.round(newDur * 10) / 10;
   if (newSec > 0 && info.job.partNo) saveCustomSecByPart(info.job.partNo, newSec);
-  markUnsaved(); if (jobDetailModalInstance) jobDetailModalInstance.hide(); renderPool(); renderGantt();
+  markUnsaved(); if (jobDetailModalInstance) jobDetailModalInstance.hide(); renderPool(); renderGantt(); updateDashboardKpi();
   showUiToast('อัปเดตเรียบร้อยแล้ว', 'success');
 }
 
@@ -1542,6 +1677,7 @@ function tryAssignJobToLine(job, lineName, insertIndex) {
   markUnsaved();
   renderPool();
   renderGantt();
+  updateDashboardKpi();
 }
 
 function openOvertimeModal(info) {
@@ -1557,7 +1693,7 @@ function openOvertimeModal(info) {
 }
 function toggleSplitQtyInput() { var isManual = document.getElementById('modeManual').checked, el = document.getElementById('otCustomQty'); el.disabled = !isManual; if (!isManual && pendingOvertimeInfo) el.value = pendingOvertimeInfo.suggestedQty; updateRemainQtyPreview(); }
 function updateRemainQtyPreview() { if (!pendingOvertimeInfo) return; var q = document.getElementById('modeManual').checked ? (Number(document.getElementById('otCustomQty').value) || 0) : pendingOvertimeInfo.suggestedQty; document.getElementById('otRemainQtyPreview').textContent = Math.max(0, pendingOvertimeInfo.origQty - Math.max(0, Math.min(pendingOvertimeInfo.origQty, q))); }
-function cancelOvertimePlacement() { if (overtimeModalInstance) overtimeModalInstance.hide(); pendingOvertimeInfo = null; renderPool(); renderGantt(); }
+function cancelOvertimePlacement() { if (overtimeModalInstance) overtimeModalInstance.hide(); pendingOvertimeInfo = null; renderPool(); renderGantt(); updateDashboardKpi(); }
 function confirmSplitJob() {
   if (!canEditPlan() || !pendingOvertimeInfo) return;
   var chosenQty = document.getElementById('modeManual').checked ? Number(document.getElementById('otCustomQty').value) : pendingOvertimeInfo.suggestedQty, origQty = Number(pendingOvertimeInfo.origQty) || 0;
@@ -1572,7 +1708,7 @@ function confirmSplitJob() {
   var listCopy = (lineAssignments[lineName] || []).filter(function(item) { return item.id !== job.id; });
   var insertAt = (typeof pendingOvertimeInfo.insertIndex === 'number' && pendingOvertimeInfo.insertIndex >= 0 && pendingOvertimeInfo.insertIndex <= listCopy.length) ? pendingOvertimeInfo.insertIndex : listCopy.length;
   listCopy.splice(insertAt, 0, assignedJob); lineAssignments[lineName] = listCopy;
-  if (overtimeModalInstance) overtimeModalInstance.hide(); pendingOvertimeInfo = null; enforceUniqueJobsEverywhere(); markUnsaved(); renderPool(); renderGantt();
+  if (overtimeModalInstance) overtimeModalInstance.hide(); pendingOvertimeInfo = null; enforceUniqueJobsEverywhere(); markUnsaved(); renderPool(); renderGantt(); updateDashboardKpi();
   showUiToast('แยก Job เรียบร้อยแล้ว', 'info');
 }
 
@@ -1607,7 +1743,7 @@ function returnJobToPool(jobId) {
     var restored = Object.assign({}, info.job); delete restored.splitId; delete restored.splitRemark; delete restored.isRemainSplit;
     if (!rawData.some(function(d) { return normalizeJobKey(d) === normalizeJobKey(restored); })) rawData.push(restored);
   }
-  enforceUniqueJobsEverywhere(); markUnsaved(); renderPool(); renderGantt();
+  enforceUniqueJobsEverywhere(); markUnsaved(); renderPool(); renderGantt(); updateDashboardKpi();
 }
 function autoPlan() {
   if (!canEditPlan()) return;
@@ -1622,10 +1758,10 @@ function autoPlan() {
     }
     if (!placed) break;
   }
-  enforceUniqueJobsEverywhere(); markUnsaved(); renderPool(); renderGantt();
+  enforceUniqueJobsEverywhere(); markUnsaved(); renderPool(); renderGantt(); updateDashboardKpi();
   showUiToast('จัดคิวเรียบร้อยแล้ว', 'info');
 }
-function clearPlan(silent) { if (!silent && !canEditPlan()) return; LINES.forEach(function(ln) { lineAssignments[ln] = []; }); if (!silent) { markUnsaved(); showUiToast('ล้างแผนบนหน้าจอแล้ว', 'warning'); } renderPool(); renderGantt(); }
+function clearPlan(silent) { if (!silent && !canEditPlan()) return; LINES.forEach(function(ln) { lineAssignments[ln] = []; }); if (!silent) { markUnsaved(); showUiToast('ล้างแผนบนหน้าจอแล้ว', 'warning'); } renderPool(); renderGantt(); updateDashboardKpi(); }
 
 function deleteCurrentDatePlan() {
   if (!canEditPlan()) return;
@@ -1633,7 +1769,7 @@ function deleteCurrentDatePlan() {
   showConfirmDialog('ยืนยันลบแผนของวันที่เลือกใช่หรือไม่?', function() {
     runServer('deletePlanByDate', [targetDate, getCurrentUsername()], 'กำลังดำเนินการ...', function() {
       clearPlan(true); clearUnsaved();
-      callApi('getPlannedKeysBeforeDate', [targetDate]).then(function(prevKeys) { previousPlannedKeys = normalizePlannedKeyList(prevKeys); renderPool(); });
+      callApi('getPlannedKeysBeforeDate', [targetDate]).then(function(prevKeys) { previousPlannedKeys = normalizePlannedKeyList(prevKeys); renderPool(); updateDashboardKpi(); });
       showUiToast('ลบเรียบร้อยแล้ว', 'success');
     });
   }, { title: 'ยืนยันการลบแผน', okText: 'ลบแผน', danger: true });
@@ -1649,7 +1785,7 @@ function savePlanToSheet() {
   if (!rowsToSave.length) { showUiToast('ยังไม่มีรายการในไลน์', 'warning'); return; }
   runServer('saveProductionPlan', [{ planDate: planDate, actor: getCurrentUsername(), rows: rowsToSave }], 'กำลังบันทึก...', function() {
     clearUnsaved();
-    callApi('getPlannedKeysBeforeDate', [planDate]).then(function(prevKeys) { previousPlannedKeys = normalizePlannedKeyList(prevKeys); renderPool(); });
+    callApi('getPlannedKeysBeforeDate', [planDate]).then(function(prevKeys) { previousPlannedKeys = normalizePlannedKeyList(prevKeys); renderPool(); updateDashboardKpi(); });
     showUiToast('บันทึกเรียบร้อยแล้ว', 'success');
   });
 }
@@ -1682,7 +1818,7 @@ function applyHistoryPlan() {
   runServer('loadPlanByDate', [targetDate], 'กำลังโหลด...', function(savedRows) {
     document.getElementById('planDate').value = targetDate; lastConfirmedPlanDate = targetDate; clearUnsaved();
     applyScheduleConfigToInputs(targetDate); applyLinesForSelectedDate(targetDate); clearPlan(true); applySavedRowsToLines(savedRows, targetDate);
-    enforceUniqueJobsEverywhere(); applySavedPartSecOverrides(); if (historyModalInstance) historyModalInstance.hide(); renderPool(); renderGantt();
+    enforceUniqueJobsEverywhere(); applySavedPartSecOverrides(); if (historyModalInstance) historyModalInstance.hide(); renderPool(); renderGantt(); updateDashboardKpi();
     document.getElementById('statusMsg').textContent = 'พร้อมใช้งาน';
     showUiToast('โหลดเรียบร้อยแล้ว', 'info');
   });
@@ -1745,7 +1881,7 @@ async function exportExcelForm() {
     var planDate = document.getElementById('planDate').value || new Date().toISOString().slice(0, 10);
     var partsDate = planDate.split('-');
     var thaiDisplayDate = partsDate.length === 3 ? (partsDate[2] + '/' + partsDate[1] + '/' + partsDate[0]) : planDate;
-    var plannerName = (document.getElementById('plannerName') ? document.getElementById('plannerName').value.trim() : '') || 'chanchai';
+    var plannerName = getCurrentUsername() || 'planner';
 
     var exportLines = LINES.slice();
     var activeLines = exportLines.filter(function(ln) { return (lineAssignments[ln] || []).length > 0; });
