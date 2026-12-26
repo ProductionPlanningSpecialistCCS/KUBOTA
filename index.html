@@ -1658,6 +1658,9 @@ function applySavedRowsToLines(savedRows, dateStr) {
     jobObj.status = effectiveStatus;
     jobObj.savedStartTime = normalizeTimeDisplay(r.startTime || '');
     jobObj.savedEndTime = normalizeTimeDisplay(r.endTime || '');
+    if (jobObj.savedStartTime) {
+      jobObj.manualStartTime = jobObj.savedStartTime;
+    }
 
     if (isSplitRow) {
       jobObj.id = 'job_' + (rJobKey || i) + '_loaded_' + stamp;
@@ -1847,6 +1850,15 @@ function getNetShiftWorkMins(bounds, breaks) {
   var breakTotal = (breaks || []).reduce(function(sum, b) { return sum + (Number(b.mins) || 0); }, 0);
   return Math.max(1, gross - breakTotal);
 }
+function getEffectiveJobStart(curCursor, job) {
+  if (job && job.manualStartTime && /^\d{1,2}:\d{2}$/.test(String(job.manualStartTime).trim())) {
+    var m = parseTimeToMins(String(job.manualStartTime).trim());
+    var bounds = getShiftBounds();
+    if (m < bounds.startMins) m += 1440;
+    if (m > curCursor) return m;
+  }
+  return curCursor;
+}
 function calcJobSpanWithBreaks(startCursor, durationMins, breaks) {
   var cur = startCursor;
   for (var i = 0; i < breaks.length; i++) { var brk = breaks[i]; if (cur >= brk.start && cur < brk.start + brk.mins) cur = brk.start + brk.mins; }
@@ -1870,7 +1882,7 @@ function onScheduleParamChange() {
   LINES.forEach(function(ln) {
     var items = lineAssignments[ln] || [], cur = bounds.startMins, kept = [];
     for (var i = 0; i < items.length; i++) {
-      var job = items[i], sp = calcJobSpanWithBreaks(cur, Number(job.duration) || 10, breaks);
+      var job = items[i], startCursor = getEffectiveJobStart(cur, job), sp = calcJobSpanWithBreaks(startCursor, Number(job.duration) || 10, breaks);
       if (sp.endMins > bounds.endMins && !overflowFound) { overflowFound = { job: job, lineName: ln, jStart: sp.startMins, jEnd: sp.endMins, shiftEnd: bounds.endMins }; break; }
       else if (sp.endMins <= bounds.endMins) { kept.push(job); cur = sp.endMins + bufferMins; }
     }
@@ -1891,7 +1903,7 @@ function moveJobInLine(jobId, delta) {
   var list = lineAssignments[info.lineName] || [], targetIdx = info.index + delta; if (targetIdx < 0 || targetIdx >= list.length) return;
   var backup = list.slice(), moved = list.splice(info.index, 1)[0]; list.splice(targetIdx, 0, moved);
   var bounds = getShiftBounds(), bufferMins = Number(document.getElementById('bufferTime').value) || 0, breaks = getConfiguredBreaks(bounds.startMins, bounds.endMins), cur = bounds.startMins, fits = true;
-  for (var i = 0; i < list.length; i++) { var sp = calcJobSpanWithBreaks(cur, Number(list[i].duration) || 10, breaks); if (sp.endMins > bounds.endMins) { fits = false; break; } cur = sp.endMins + bufferMins; }
+  for (var i = 0; i < list.length; i++) { var startCursor = getEffectiveJobStart(cur, list[i]), sp = calcJobSpanWithBreaks(startCursor, Number(list[i].duration) || 10, breaks); if (sp.endMins > bounds.endMins) { fits = false; break; } cur = sp.endMins + bufferMins; }
   if (!fits) { lineAssignments[info.lineName] = backup; showUiToast('เกินเวลาเลิกงาน', 'warning'); return; }
   markUnsaved(); renderGantt(); openJobDetailModal(jobId);
 }
@@ -1909,7 +1921,8 @@ function openJobDetailModal(jobId) {
     '<div class="col-12"><b>ชื่อชิ้นงาน:</b> ' + escapeHtml(job.name || '-') + '</div><div class="col-12"><b>ช่วงเวลา:</b> ' + escapeHtml((sc.startStr || '-') + ' - ' + (sc.endStr || '-')) + '</div></div><hr class="my-2">' +
     '<div class="row g-2 small align-items-end"><div class="col-4"><label class="form-label fw-bold mb-1">QTY</label><input type="number" id="editJobQty" class="form-control form-control-sm" min="0" value="' + (Number(job.qty) || 0) + '" oninput="recalcFromQtyAndSec()" ' + (allowEdit ? '' : 'disabled') + '></div>' +
     '<div class="col-4"><label class="form-label fw-bold mb-1">วิ/ชิ้น</label><input type="number" id="editJobSec" class="form-control form-control-sm" min="0" step="0.1" value="' + (Number(job.secPerUnit) || 0) + '" oninput="recalcFromQtyAndSec()" ' + (allowEdit ? '' : 'disabled') + '></div>' +
-    '<div class="col-4"><label class="form-label fw-bold mb-1">นาที</label><div class="input-group input-group-sm"><input type="number" id="editJobDuration" class="form-control" min="0.1" step="0.1" value="' + (Number(job.duration) || 0) + '" ' + (allowEdit ? '' : 'disabled') + '><button type="button" class="btn btn-outline-secondary" onclick="recalcSecFromDuration()" ' + (allowEdit ? '' : 'disabled') + '><i class="fa-solid fa-calculator"></i></button></div></div></div>' + renderProblemRestoreHintHtml();
+    '<div class="col-4"><label class="form-label fw-bold mb-1">นาที</label><div class="input-group input-group-sm"><input type="number" id="editJobDuration" class="form-control" min="0.1" step="0.1" value="' + (Number(job.duration) || 0) + '" ' + (allowEdit ? '' : 'disabled') + '><button type="button" class="btn btn-outline-secondary" onclick="recalcSecFromDuration()" ' + (allowEdit ? '' : 'disabled') + '><i class="fa-solid fa-calculator"></i></button></div></div>' +
+    '<div class="col-12 mt-2"><label class="form-label fw-bold mb-1">เวลาเริ่ม (กำหนดเอง - ปล่อยว่างให้ต่อคิวอัตโนมัติ)</label><div class="input-group input-group-sm"><input type="time" id="editJobManualStart" class="form-control" value="' + escapeHtml(job.manualStartTime || '') + '" ' + (allowEdit ? '' : 'disabled') + '><button type="button" class="btn btn-outline-secondary" onclick="document.getElementById(\'editJobManualStart\').value=\'\';" ' + (allowEdit ? '' : 'disabled') + '>ล้าง (ต่อคิว)</button></div></div></div>' + renderProblemRestoreHintHtml();
   document.getElementById('btnRemoveProblemJob').disabled = !allowEdit;
   document.getElementById('btnRemoveProblemJob').onclick = function() { removeProblemJob(jobId); };
   var btnSplit = document.getElementById('btnManualSplitJob'); btnSplit.disabled = !allowEdit || (Number(job.qty) || 0) <= 1;
@@ -1940,6 +1953,12 @@ function saveJobTimingEdit(jobId) {
   var newQty = Number(document.getElementById('editJobQty').value), newSec = Number(document.getElementById('editJobSec').value), newDur = Number(document.getElementById('editJobDuration').value);
   if (isNaN(newQty) || newQty < 0 || isNaN(newSec) || newSec < 0 || isNaN(newDur) || newDur <= 0) return;
   info.job.qty = newQty; info.job.secPerUnit = newSec; info.job.duration = Math.round(newDur * 10) / 10;
+  var manualStartEl = document.getElementById('editJobManualStart');
+  if (manualStartEl) {
+    var msVal = String(manualStartEl.value || '').trim();
+    if (msVal) info.job.manualStartTime = msVal;
+    else delete info.job.manualStartTime;
+  }
   if (newSec > 0 && info.job.partNo) saveCustomSecByPart(info.job.partNo, newSec);
   markUnsaved(); if (jobDetailModalInstance) jobDetailModalInstance.hide(); renderPool(); renderGantt(); updateDashboardKpi();
   showUiToast('อัปเดตเรียบร้อยแล้ว', 'success');
@@ -1961,7 +1980,8 @@ function renderGantt() {
     var items = lineAssignments[lineName] || [], cur = startMins, blocksHtml = '', totalQty = 0, totalDur = 0;
     items.forEach(function(job) {
       var dur = Number(job.duration) || 10; totalQty += Number(job.qty) || 0; totalDur += dur;
-      var sp = calcJobSpanWithBreaks(cur, dur, breaks);
+      var startCursor = getEffectiveJobStart(cur, job);
+      var sp = calcJobSpanWithBreaks(startCursor, dur, breaks);
       computedSchedules[job.id] = { line: lineName, startMins: sp.startMins, endMins: sp.endMins, startStr: minsToTime(sp.startMins), endStr: minsToTime(sp.endMins) };
       var leftPx = Math.round((sp.startMins - startMins) * pxPerMin), widthPx = Math.max(Math.round((sp.endMins - sp.startMins) * pxPerMin), 36);
       var tTheme = getTykpTheme(job.tykp), extraCls = (tTheme.isEmpty ? ' tykp-empty' : '') + (isUrgentJob(job) ? ' urgent-block' : '');
@@ -1987,7 +2007,7 @@ function tryAssignJobToLine(job, lineName, insertIndex) {
   else candidateList.push(job);
   var cur = bounds.startMins;
   for (var i = 0; i < candidateList.length; i++) {
-    var item = candidateList[i], sp = calcJobSpanWithBreaks(cur, Number(item.duration) || 10, breaks);
+    var item = candidateList[i], startCursor = getEffectiveJobStart(cur, item), sp = calcJobSpanWithBreaks(startCursor, Number(item.duration) || 10, breaks);
     if (sp.endMins > bounds.endMins) {
       if (item.id === job.id) openOvertimeModal({ job: job, lineName: lineName, insertIndex: insertIndex, jStart: sp.startMins, jEnd: sp.endMins, shiftEnd: bounds.endMins });
       else showUiToast('เกินเวลาเลิกงาน', 'warning');
@@ -2063,7 +2083,7 @@ function returnJobToPool(jobId) {
   if (!canEditPlan()) return;
   var info = findAssignedJobById(jobId); removeJobFromAllLines(jobId);
   if (info && info.job && !isProblemJob(info.job) && info.job.status && !isFinishedStatus(info.job.status)) {
-    var restored = Object.assign({}, info.job); delete restored.splitId; delete restored.splitRemark; delete restored.isRemainSplit;
+    var restored = Object.assign({}, info.job); delete restored.splitId; delete restored.splitRemark; delete restored.isRemainSplit; delete restored.manualStartTime;
     if (!rawData.some(function(d) { return normalizeJobKey(d) === normalizeJobKey(restored); })) rawData.push(restored);
   }
   enforceUniqueJobsEverywhere(); markUnsaved(); renderPool(); renderGantt(); updateDashboardKpi();
