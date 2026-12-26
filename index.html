@@ -181,7 +181,111 @@
   .modal-body .form-control, .modal-body .form-select, .modal-body .input-group-text { background-color: #f6f9fd; color: #0f172a; border-color: var(--border-strong); }
   .modal-footer { background-color: #dfe9f6; border-top: 1px solid var(--border-soft); }
 
-  #loadingOverlay { display: none; position: fixed; inset: 0; background: rgba(30, 58, 138, 0.28); backdrop-filter: blur(2px); z-index: 2000; align-items: center; justify-content: center; }
+  /* ==================== ANIME LOADING OVERLAY ==================== */
+  #loadingOverlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.48);
+    backdrop-filter: blur(4px);
+    z-index: 2000;
+    align-items: center;
+    justify-content: center;
+  }
+  .anime-loader-card {
+    background: linear-gradient(180deg, #f8fbff 0%, #eef4fd 100%);
+    border: 2px solid #93c5fd;
+    border-radius: 20px;
+    padding: 22px 30px 18px;
+    box-shadow: 0 22px 48px rgba(15, 23, 42, 0.35);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    min-width: 245px;
+    position: relative;
+    overflow: hidden;
+  }
+  .anime-stage {
+    width: 170px;
+    height: 102px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+  }
+  /* หลอดโหลดวิ่งด้านล่าง */
+  .anime-progress {
+    width: 100%;
+    height: 5px;
+    background: #dbeafe;
+    border-radius: 999px;
+    overflow: hidden;
+    margin-top: 2px;
+  }
+  .anime-progress-bar {
+    width: 45%;
+    height: 100%;
+    background: linear-gradient(90deg, #2563eb, #f59e0b, #2563eb);
+    border-radius: 999px;
+    animation: animeLoadBar 1.2s ease-in-out infinite;
+  }
+  @keyframes animeLoadBar {
+    0%   { transform: translateX(-110%); }
+    100% { transform: translateX(240%); }
+  }
+
+  /* อนิเมชันโงกุนซูเปอร์ไซย่าวิดพื้น + ออร่าทอง */
+  .goku-aura {
+    transform-origin: 85px 60px;
+    animation: ssjAura 0.45s ease-in-out infinite alternate;
+  }
+  @keyframes ssjAura {
+    0%   { transform: scale(0.95) translateY(2px); opacity: 0.55; }
+    100% { transform: scale(1.06) translateY(-4px); opacity: 0.95; }
+  }
+  .goku-body {
+    transform-origin: 132px 80px;
+    animation: gokuPushup 0.85s ease-in-out infinite;
+  }
+  @keyframes gokuPushup {
+    0%, 100% { transform: rotate(0deg) translateY(0); }
+    50%      { transform: rotate(-16deg) translateY(4px); }
+  }
+  .goku-fx {
+    animation: fxPop 0.85s ease-in-out infinite;
+  }
+  @keyframes fxPop {
+    0%, 100% { opacity: 0.3; transform: translateY(2px); }
+    50%      { opacity: 1; transform: translateY(-4px); }
+  }
+
+  /* อนิเมชันลูฟี่นิกะกินเนื้อ */
+  .luffy-cloud {
+    animation: cloudFloat 1.4s ease-in-out infinite;
+  }
+  @keyframes cloudFloat {
+    0%, 100% { transform: translateY(0); }
+    50%      { transform: translateY(-4px); }
+  }
+  .luffy-head {
+    transform-origin: 60px 52px;
+    animation: luffyBounce 0.65s ease-in-out infinite;
+  }
+  .luffy-meat {
+    transform-origin: 108px 56px;
+    animation: meatChomp 0.65s ease-in-out infinite;
+  }
+  @keyframes luffyBounce {
+    0%, 100% { transform: translateY(0) rotate(0deg); }
+    50%      { transform: translateY(-5px) rotate(-3deg); }
+  }
+  @keyframes meatChomp {
+    0%, 100% { transform: translateX(0) rotate(0deg); }
+    50%      { transform: translateX(-14px) rotate(-12deg); }
+  }
+  /* ============================================================== */
+
   #uiToastContainer { position: fixed; top: 18px; right: 18px; z-index: 6000; display: flex; flex-direction: column; gap: 10px; pointer-events: none; max-width: min(360px, calc(100vw - 32px)); }
   .ui-toast { pointer-events: auto; display: flex; align-items: center; gap: 10px; background: #eef4fc; color: #0f172a; border: 1px solid #93c5fd; border-left: 4px solid #0284c7; border-radius: 12px; padding: 12px 16px; box-shadow: 0 12px 28px rgba(30, 58, 138, 0.2); font-size: 0.84rem; font-weight: 500; }
   .ui-toast-icon { width: 24px; height: 24px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; font-size: 0.78rem; }
@@ -196,9 +300,91 @@
 <body>
 
 <div id="loadingOverlay" aria-live="polite">
-  <div class="bg-light border border-primary rounded-3 shadow px-4 py-3 d-flex align-items-center gap-3 text-dark">
-    <div class="spinner-border text-primary spinner-border-sm" role="status"></div>
-    <span id="loadingText" class="fw-bold">กำลังโหลดข้อมูล...</span>
+  <div class="anime-loader-card">
+    <div class="anime-stage">
+      <!-- โงกุนซูเปอร์ไซย่าวิดพื้น + ออร่าทอง -->
+      <svg id="loaderGoku" viewBox="0 0 170 100" width="170" height="100">
+        <defs>
+          <radialGradient id="ssjGlow" cx="50%" cy="60%" r="55%">
+            <stop offset="0%" stop-color="#fef08a" stop-opacity="0.95"/>
+            <stop offset="65%" stop-color="#facc15" stop-opacity="0.45"/>
+            <stop offset="100%" stop-color="#f59e0b" stop-opacity="0"/>
+          </radialGradient>
+        </defs>
+        <!-- ออร่าซูเปอร์ไซย่า -->
+        <g class="goku-aura">
+          <ellipse cx="85" cy="58" rx="64" ry="34" fill="url(#ssjGlow)"/>
+          <path d="M35 84 L22 50 L40 58 L38 24 L56 44 L74 16 L82 40 L102 18 L106 42 L128 28 L122 56 L146 54 L132 84 Z"
+                fill="#fde047" fill-opacity="0.35" stroke="#eab308" stroke-width="1.5" stroke-linejoin="round"/>
+        </g>
+        <!-- พื้น -->
+        <line x1="12" y1="86" x2="158" y2="86" stroke="#64748b" stroke-width="3" stroke-linecap="round"/>
+        <!-- ตัวโงกุน -->
+        <g class="goku-body">
+          <!-- แขน -->
+          <line x1="62" y1="54" x2="54" y2="84" stroke="#fed7aa" stroke-width="7" stroke-linecap="round"/>
+          <!-- ผ้ารัดข้อมือน้ำเงิน -->
+          <line x1="56" y1="74" x2="54" y2="80" stroke="#1d4ed8" stroke-width="7.5" stroke-linecap="round"/>
+          <!-- ลำตัวชุดส้ม -->
+          <line x1="62" y1="52" x2="104" y2="67" stroke="#f97316" stroke-width="15" stroke-linecap="round"/>
+          <!-- เสื้อในน้ำเงิน -->
+          <line x1="62" y1="52" x2="72" y2="55" stroke="#1d4ed8" stroke-width="15" stroke-linecap="round"/>
+          <!-- ผ้าคาดเอวสีน้ำเงิน -->
+          <line x1="96" y1="64" x2="104" y2="67" stroke="#1d4ed8" stroke-width="16" stroke-linecap="round"/>
+          <!-- ขา -->
+          <line x1="104" y1="67" x2="138" y2="82" stroke="#f97316" stroke-width="11" stroke-linecap="round"/>
+          <!-- รองเท้าบูท -->
+          <circle cx="140" cy="82" r="5.5" fill="#1e3a8a"/>
+          <!-- หัว + ผมซูเปอร์ไซย่าสีทอง -->
+          <circle cx="48" cy="40" r="12" fill="#fed7aa" stroke="#d97706" stroke-width="1"/>
+          <path d="M36 39 L22 25 L40 29 L38 11 L50 26 L62 12 L59 29 L73 25 L60 39 Z"
+                fill="#fde047" stroke="#ca8a04" stroke-width="1.3" stroke-linejoin="round"/>
+          <!-- ตาสีฟ้าซูเปอร์ไซย่า -->
+          <circle cx="44" cy="41" r="2" fill="#0284c7"/>
+          <path d="M40 37 L47 38" stroke="#b45309" stroke-width="1.6" stroke-linecap="round"/>
+        </g>
+        <!-- เอฟเฟกต์ -->
+        <text class="goku-fx" x="14" y="24" font-size="13" font-weight="900" fill="#d97706">ฮึบ!</text>
+        <text class="goku-fx" x="128" y="22" font-size="11" font-weight="800" fill="#2563eb">ฟึ่บ!</text>
+      </svg>
+
+      <!-- ลูฟี่นิกะ (เกียร์ 5) กินเนื้อ -->
+      <svg id="loaderLuffy" viewBox="0 0 170 100" width="170" height="100" style="display:none;">
+        <!-- เงาพื้น -->
+        <ellipse cx="85" cy="86" rx="58" ry="6" fill="#cbd5e1"/>
+        <!-- เมฆนิกะรอบคอ -->
+        <g class="luffy-cloud">
+          <path d="M28 54 Q22 30 45 26 Q56 10 76 24 Q96 20 94 45 Q104 62 82 68 L38 68 Q22 66 28 54 Z"
+                fill="#ffffff" stroke="#94a3b8" stroke-width="1.8"/>
+        </g>
+        <!-- หัวขาว (เกียร์ 5) -->
+        <g class="luffy-head">
+          <circle cx="60" cy="48" r="19" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.6"/>
+          <!-- ผมขาวพริ้ว -->
+          <path d="M42 44 Q46 22 62 24 Q76 22 79 44 Q71 35 60 39 Q49 35 42 44 Z"
+                fill="#ffffff" stroke="#94a3b8" stroke-width="1.3"/>
+          <!-- ตาแดง + รอยแผลใต้ตา -->
+          <circle cx="67" cy="44" r="2.4" fill="#dc2626"/>
+          <path d="M62 50 L70 50" stroke="#475569" stroke-width="1.3" stroke-linecap="round"/>
+          <!-- ปากกว้างหัวเราะ -->
+          <path d="M55 54 Q69 65 77 52 Z" fill="#ef4444" stroke="#7f1d1d" stroke-width="1.4"/>
+          <path d="M57 55 Q68 58 75 53" fill="none" stroke="#ffffff" stroke-width="1.8"/>
+        </g>
+        <!-- เนื้อติดกระดูก -->
+        <g class="luffy-meat">
+          <rect x="94" y="49" width="42" height="15" rx="7" fill="#fef3c7" stroke="#b45309" stroke-width="1.6"/>
+          <circle cx="137" cy="51" r="6.5" fill="#fef3c7" stroke="#b45309" stroke-width="1.6"/>
+          <circle cx="137" cy="62" r="6.5" fill="#fef3c7" stroke="#b45309" stroke-width="1.6"/>
+          <ellipse cx="106" cy="56" rx="20" ry="13" fill="#b45309"/>
+          <ellipse cx="103" cy="51" rx="13" ry="5.5" fill="#d97706" opacity="0.65"/>
+        </g>
+        <text class="goku-fx" x="14" y="22" font-size="11" font-weight="900" fill="#0f766e">ง่ำๆ!</text>
+      </svg>
+    </div>
+
+    <span id="loadingText" class="fw-bold text-primary" style="font-size:0.9rem;">กำลังโหลดข้อมูล...</span>
+    <span id="loadingSubText" class="small text-muted" style="font-size:0.72rem;">รอสักครู่ ระบบกำลังเตรียมแผนให้</span>
+    <div class="anime-progress"><div class="anime-progress-bar"></div></div>
   </div>
 </div>
 
@@ -971,7 +1157,25 @@ function updateDashboardKpi() {
 
 function setBusyState(busy, msg) {
   isServerBusy = busy;
-  var overlay = document.getElementById('loadingOverlay'), textEl = document.getElementById('loadingText');
+  var overlay = document.getElementById('loadingOverlay');
+  var textEl = document.getElementById('loadingText');
+  var subEl = document.getElementById('loadingSubText');
+
+  if (busy) {
+    var goku = document.getElementById('loaderGoku');
+    var luffy = document.getElementById('loaderLuffy');
+    var showGoku = Math.random() < 0.5;
+    if (goku && luffy) {
+      goku.style.display = showGoku ? 'block' : 'none';
+      luffy.style.display = showGoku ? 'none' : 'block';
+    }
+    if (subEl) {
+      subEl.textContent = showGoku
+        ? 'โงกุนกำลังชาร์จพลังซูเปอร์ไซย่า รอแป๊บ!'
+        : 'ลูฟี่นิกะกำลังเติมพลัง รอแป๊บ!';
+    }
+  }
+
   if (textEl && msg) textEl.textContent = msg;
   if (overlay) overlay.style.display = busy ? 'flex' : 'none';
   document.querySelectorAll('button, select, input[type="date"]').forEach(function(el) {
