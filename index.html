@@ -259,17 +259,10 @@
   <div class="anime-loader-card">
     <div class="anime-stage">
       <img
-        id="loaderGoku"
+        id="loaderAnimeImg"
         class="anime-gif"
         src="https://www.image2url.com/r2/default/gifs/1798260386114-52827f88-eb75-4e55-89a9-717f755982ff.gif"
-        alt="Goku pushup 20G"
-      >
-      <img
-        id="loaderLuffy"
-        class="anime-gif"
-        src="https://www.image2url.com/r2/default/gifs/1798260354323-c104f2e8-96db-4647-bc7e-d39fe020c1a4.gif"
-        alt="Luffy eating giant meat"
-        style="display:none;"
+        alt="Loading"
       >
     </div>
 
@@ -298,6 +291,7 @@
     <button class="btn btn-outline-danger btn-sm d-none" id="btnAdminAuth" onclick="openAdminAuthModal()"><i class="fa-solid fa-lock me-1"></i>รหัส Admin</button>
     <button class="btn btn-outline-warning btn-sm text-dark d-none" id="btnChangeAdminPass" onclick="openChangeAdminPassModal()"><i class="fa-solid fa-key me-1"></i>เปลี่ยนรหัส Admin</button>
     <button class="btn btn-outline-dark btn-sm d-none" id="btnOpenPermissions" onclick="openPermissionsModal()"><i class="fa-solid fa-user-shield me-1"></i>เปิดสิทธิ์การใช้งาน</button>
+    <button class="btn btn-outline-info btn-sm text-dark d-none" id="btnManageLoadingAssets" onclick="openLoadingAssetsModal()"><i class="fa-solid fa-images me-1"></i>จัดการภาพโหลด</button>
     <button class="btn btn-outline-primary btn-sm" id="btnAddLine" onclick="addNewLine()"><i class="fa-solid fa-plus me-1"></i>เพิ่มไลน์</button>
     <button class="btn btn-outline-secondary btn-sm" id="btnResetLines" onclick="resetLinesToDefault()"><i class="fa-solid fa-arrows-rotate me-1"></i>รีเซ็ตไลน์</button>
     <button class="btn btn-outline-secondary btn-sm" id="btnResetSchedule" onclick="resetScheduleConfigForCurrentDate()"><i class="fa-solid fa-clock me-1"></i>รีเซ็ตเวลาวันนี้</button>
@@ -495,6 +489,57 @@
   </div>
 </div>
 
+<div class="modal fade" id="loadingAssetsModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-lg">
+    <div class="modal-content">
+      <div class="modal-header bg-info text-dark py-2">
+        <h6 class="modal-title fw-bold"><i class="fa-solid fa-images me-2"></i>จัดการลิงก์ภาพ Loading (Google Sheet: LoadingAssets)</h6>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div class="row g-2 mb-3">
+          <div class="col-md-2">
+            <input type="text" id="assetKeyInput" class="form-control form-control-sm" placeholder="key (เช่น goku)">
+          </div>
+          <div class="col-md-3">
+            <input type="text" id="assetLabelInput" class="form-control form-control-sm" placeholder="ชื่อภาพ">
+          </div>
+          <div class="col-md-4">
+            <input type="url" id="assetUrlInput" class="form-control form-control-sm" placeholder="https://...gif">
+          </div>
+          <div class="col-md-1 d-flex align-items-center justify-content-center">
+            <input type="checkbox" id="assetActiveInput" class="form-check-input" checked title="เปิดใช้งาน">
+          </div>
+          <div class="col-md-2 d-grid">
+            <button type="button" class="btn btn-primary btn-sm" onclick="saveLoadingAssetForm()">บันทึก</button>
+          </div>
+          <div class="col-12">
+            <input type="text" id="assetNoteInput" class="form-control form-control-sm" placeholder="หมายเหตุ (ไม่บังคับ)">
+          </div>
+        </div>
+
+        <div class="table-responsive" style="max-height: 50vh; overflow-y: auto;">
+          <table class="table table-sm table-bordered align-middle mb-0">
+            <thead class="table-light sticky-top">
+              <tr>
+                <th style="width:74px;">ตัวอย่าง</th>
+                <th>Key / ชื่อ</th>
+                <th>URL</th>
+                <th style="width:85px;">สถานะ</th>
+                <th style="width:130px;">จัดการ</th>
+              </tr>
+            </thead>
+            <tbody id="loadingAssetsTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal-footer py-2">
+        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">ปิด</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div class="modal fade" id="jobDetailModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered">
     <div class="modal-content">
@@ -672,6 +717,14 @@ var API_URL = 'https://script.google.com/macros/s/AKfycbxoUvx-4RR5DfiSFqB-EWzbF5
 var SUPER_ADMIN_USER = 'chanchai.d';
 var adminSessionToken = '';
 var isSuperAdminVerified = false;
+
+var DEFAULT_LOADING_ASSETS = [
+  { key: 'goku', label: 'Goku pushup 20G', url: 'https://www.image2url.com/r2/default/gifs/1798260386114-52827f88-eb75-4e55-89a9-717f755982ff.gif', active: true },
+  { key: 'luffy', label: 'Luffy eating giant meat', url: 'https://www.image2url.com/r2/default/gifs/1798260354323-c104f2e8-96db-4647-bc7e-d39fe020c1a4.gif', active: true }
+];
+var activeLoadingAssets = DEFAULT_LOADING_ASSETS.slice();
+var manageLoadingAssets = [];
+var loadingAssetsModalInstance = null;
 
 function escapeHtml(val) {
   return String(val == null ? '' : val)
@@ -853,6 +906,7 @@ function applyRolePermissionsUI() {
   var btnAdminAuth = document.getElementById('btnAdminAuth');
   var btnChangePass = document.getElementById('btnChangeAdminPass');
   var btnPerm = document.getElementById('btnOpenPermissions');
+  var btnAssets = document.getElementById('btnManageLoadingAssets');
 
   if (badge) {
     if (currentUserRole === 'admin') { badge.className = 'badge bg-danger'; badge.textContent = 'สิทธิ์: Admin สูงสุด'; }
@@ -867,6 +921,7 @@ function applyRolePermissionsUI() {
   }
   if (btnChangePass) btnChangePass.classList.toggle('d-none', !canManagePermissions());
   if (btnPerm) btnPerm.classList.toggle('d-none', !canManagePermissions());
+  if (btnAssets) btnAssets.classList.toggle('d-none', !canManagePermissions());
 
   var allowEdit = canEditPlan();
   ['btnAddLine', 'btnResetLines', 'btnResetSchedule', 'btnAutoPlan', 'btnClearPlan', 'btnDeletePlan', 'btnSavePlan', 'btnDeleteHistoryPlan'].forEach(function(id) {
@@ -950,6 +1005,116 @@ function submitChangeAdminPassword() {
     .finally(function() {
       if (btn) btn.disabled = false;
     });
+}
+
+/* ==================== LOADING ASSETS (SHEET CRUD) ==================== */
+function loadLoadingAssetsFromSheet() {
+  return callApi('getLoadingAssets', [false])
+    .then(function(list) {
+      if (Array.isArray(list) && list.length) activeLoadingAssets = list;
+    })
+    .catch(function() {});
+}
+
+function pickLoadingAsset() {
+  var pool = activeLoadingAssets.length ? activeLoadingAssets : DEFAULT_LOADING_ASSETS;
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
+function openLoadingAssetsModal() {
+  if (!canManagePermissions()) {
+    showUiToast('เฉพาะ Admin สูงสุดที่ยืนยันรหัสผ่านแล้วเท่านั้น', 'danger');
+    return;
+  }
+  if (!loadingAssetsModalInstance && window.bootstrap) {
+    var el = document.getElementById('loadingAssetsModal');
+    if (el) loadingAssetsModalInstance = new bootstrap.Modal(el);
+  }
+  clearLoadingAssetForm();
+  if (loadingAssetsModalInstance) loadingAssetsModalInstance.show();
+
+  runServer('getLoadingAssets', [true], 'กำลังโหลดรายการภาพ...', function(list) {
+    manageLoadingAssets = Array.isArray(list) ? list : [];
+    renderLoadingAssetsTable();
+  });
+}
+
+function clearLoadingAssetForm() {
+  ['assetKeyInput', 'assetLabelInput', 'assetUrlInput', 'assetNoteInput'].forEach(function(id) {
+    var el = document.getElementById(id);
+    if (el) el.value = '';
+  });
+  var act = document.getElementById('assetActiveInput');
+  if (act) act.checked = true;
+}
+
+function renderLoadingAssetsTable() {
+  var tbody = document.getElementById('loadingAssetsTableBody');
+  if (!tbody) return;
+  if (!manageLoadingAssets.length) {
+    tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted py-3">ยังไม่มีลิงก์ภาพ</td></tr>';
+    return;
+  }
+  tbody.innerHTML = manageLoadingAssets.map(function(item) {
+    var badge = item.active
+      ? '<span class="badge bg-success">เปิดใช้</span>'
+      : '<span class="badge bg-secondary">ปิด</span>';
+    return '<tr>' +
+      '<td><img src="' + escapeHtml(item.url) + '" style="width:64px;height:38px;object-fit:cover;border-radius:4px;" onerror="this.style.opacity=0.25"></td>' +
+      '<td><b>' + escapeHtml(item.key) + '</b><div class="small text-muted">' + escapeHtml(item.label) + '</div></td>' +
+      '<td class="small text-break">' + escapeHtml(item.url) + '</td>' +
+      '<td>' + badge + '</td>' +
+      '<td class="text-nowrap">' +
+        '<button type="button" class="btn btn-outline-primary btn-sm py-0 px-1 me-1" onclick="editLoadingAsset(\'' + escapeJsAttr(item.key) + '\')">แก้</button>' +
+        '<button type="button" class="btn btn-outline-danger btn-sm py-0 px-1" onclick="removeLoadingAsset(\'' + escapeJsAttr(item.key) + '\')">ลบ</button>' +
+      '</td>' +
+    '</tr>';
+  }).join('');
+}
+
+function editLoadingAsset(key) {
+  var item = manageLoadingAssets.find(function(x) { return x.key === key; });
+  if (!item) return;
+  document.getElementById('assetKeyInput').value = item.key;
+  document.getElementById('assetLabelInput').value = item.label;
+  document.getElementById('assetUrlInput').value = item.url;
+  document.getElementById('assetNoteInput').value = item.note || '';
+  document.getElementById('assetActiveInput').checked = !!item.active;
+}
+
+function saveLoadingAssetForm() {
+  if (!canManagePermissions()) return;
+  var payload = {
+    actor: getCurrentUsername(),
+    key: (document.getElementById('assetKeyInput').value || '').trim(),
+    label: (document.getElementById('assetLabelInput').value || '').trim(),
+    url: (document.getElementById('assetUrlInput').value || '').trim(),
+    note: (document.getElementById('assetNoteInput').value || '').trim(),
+    active: document.getElementById('assetActiveInput').checked
+  };
+  if (!payload.key || !payload.url) {
+    showUiToast('กรุณากรอก key และ URL รูปภาพ', 'warning');
+    return;
+  }
+  runServer('upsertLoadingAsset', [payload], 'กำลังบันทึกลิงก์ภาพ...', function(res) {
+    manageLoadingAssets = (res && res.assets) || [];
+    activeLoadingAssets = manageLoadingAssets.filter(function(x) { return x.active; });
+    clearLoadingAssetForm();
+    renderLoadingAssetsTable();
+    showUiToast('บันทึกลิงก์ภาพเรียบร้อยแล้ว', 'success');
+  });
+}
+
+function removeLoadingAsset(key) {
+  if (!canManagePermissions()) return;
+  showConfirmDialog('ยืนยันลบลิงก์ภาพ "' + key + '" ออกจาก Sheet ใช่หรือไม่?', function() {
+    runServer('deleteLoadingAsset', [key, getCurrentUsername()], 'กำลังลบลิงก์ภาพ...', function(res) {
+      manageLoadingAssets = (res && res.assets) || [];
+      activeLoadingAssets = manageLoadingAssets.filter(function(x) { return x.active; });
+      renderLoadingAssetsTable();
+      showUiToast('ลบลิงก์ภาพเรียบร้อยแล้ว', 'warning');
+    });
+  }, { title: 'ยืนยันการลบ', okText: 'ลบ', danger: true });
 }
 
 function loadPermissionsFromSheet() {
@@ -1051,16 +1216,13 @@ function setBusyState(busy, msg) {
   var subEl = document.getElementById('loadingSubText');
 
   if (busy) {
-    var goku = document.getElementById('loaderGoku');
-    var luffy = document.getElementById('loaderLuffy');
-    var showGoku = Math.random() < 0.5;
-    if (goku && luffy) {
-      goku.style.display = showGoku ? 'block' : 'none';
-      luffy.style.display = showGoku ? 'none' : 'block';
+    var img = document.getElementById('loaderAnimeImg');
+    if (img) {
+      var pick = pickLoadingAsset();
+      img.src = pick.url;
+      img.alt = pick.label || 'Loading';
     }
-    if (subEl) {
-      subEl.textContent = 'รอสักครู่ ระบบกำลังเตรียมแผนให้';
-    }
+    if (subEl) subEl.textContent = 'รอสักครู่ ระบบกำลังเตรียมแผนให้';
   }
 
   if (textEl && msg) textEl.textContent = msg;
@@ -1337,7 +1499,7 @@ function ensureLinesFromSavedRows(savedRows, dateStr) {
 
 window.onload = function() {
   problemJobsMap = loadProblemJobs();
-  ['overtimeModal','historyModal','searchPlanModal','jobDetailModal','permissionsModal','adminAuthModal','changeAdminPassModal'].forEach(function(id) {
+  ['overtimeModal','historyModal','searchPlanModal','jobDetailModal','permissionsModal','adminAuthModal','changeAdminPassModal','loadingAssetsModal'].forEach(function(id) {
     var el = document.getElementById(id);
     if (el && window.bootstrap) {
       var inst = new bootstrap.Modal(el);
@@ -1348,6 +1510,7 @@ window.onload = function() {
       if (id === 'permissionsModal') permissionsModalInstance = inst;
       if (id === 'adminAuthModal') adminAuthModalInstance = inst;
       if (id === 'changeAdminPassModal') changeAdminPassModalInstance = inst;
+      if (id === 'loadingAssetsModal') loadingAssetsModalInstance = inst;
     }
   });
   var todayIso = new Date().toISOString().slice(0, 10);
@@ -1564,9 +1727,9 @@ function loadData() {
   document.getElementById('statusMsg').textContent = 'กำลังโหลด...';
   setBusyState(true, 'กำลังโหลดข้อมูล...');
 
-  Promise.all([loadPermissionsFromSheet(), callApi('getDataFromSheet', [])])
+  Promise.all([loadPermissionsFromSheet(), loadLoadingAssetsFromSheet(), callApi('getDataFromSheet', [])])
     .then(function(results) {
-      var res = results[1];
+      var res = results[2];
       if (!res || !res.success) {
         document.getElementById('statusMsg').textContent = 'โหลดไม่สำเร็จ';
         showUiToast('โหลดไม่สำเร็จ', 'danger');
