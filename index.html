@@ -1971,59 +1971,220 @@ async function exportExcelForm() {
       usedSheetNames[name.toLowerCase()] = true; return name;
     }
 
+    // 1. ชีตแต่ละ Line (A-N : 14 คอลัมน์)
     exportLines.forEach(function(lineName) {
       var items = lineAssignments[lineName] || [];
       var totalQty = items.reduce(function(sum, it) { return sum + (Number(it.qty) || 0); }, 0);
-      var ws = workbook.addWorksheet(getUniqueSheetName(lineName), { pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 1 } });
-      ws.columns = [{ width: 6 }, { width: 16 }, { width: 26 }, { width: 11 }, { width: 11 }, { width: 10 }, { width: 11 }, { width: 11 }, { width: 10 }, { width: 14 }, { width: 14 }, { width: 18 }, { width: 24 }];
-      ws.getRow(1).height = 32; ws.mergeCells('A1:I1'); ws.getCell('A1').value = 'PLAN PACKING : ' + lineName; ws.getCell('A1').font = fontTitle; ws.getCell('A1').alignment = { vertical: 'middle', horizontal: 'center' };
-      ws.mergeCells('J1:K1'); ws.getCell('J1').value = thaiDisplayDate; ws.getCell('J1').font = { name: 'Tahoma', size: 11, bold: true }; ws.getCell('J1').alignment = { vertical: 'middle', horizontal: 'center' };
-      ws.mergeCells('L1:M1'); ws.getCell('L1').value = 'แผ่นที่ 1/1'; ws.getCell('L1').font = fontBold; ws.getCell('L1').alignment = { vertical: 'middle', horizontal: 'center' };
-      ws.getRow(2).height = 24; ws.mergeCells('A2:C2'); ws.getCell('A2').value = 'ผู้วางแผน ' + plannerName; ws.getCell('A2').font = fontMain;
-      ws.mergeCells('D2:F2'); ws.getCell('D2').value = 'พนักงานแพ็ค 1 : ____________________'; ws.getCell('D2').font = fontMain;
-      ws.mergeCells('G2:J2'); ws.getCell('G2').value = 'พนักงานแพ็ค 2 : ____________________'; ws.getCell('G2').font = fontMain;
-      ws.mergeCells('K2:M2'); ws.getCell('K2').value = 'พนักงานแพ็ค 3 : ____________________'; ws.getCell('K2').font = fontMain;
-      ws.getRow(3).height = 24; ws.mergeCells('A3:F3'); ws.getCell('A3').value = 'Plan : ' + totalQty.toLocaleString() + ' ชิ้น , ' + items.length + ' รายการ'; ws.getCell('A3').font = fontBold;
-      ws.mergeCells('G3:M3'); ws.getCell('G3').value = 'Actual : _______________________ ชิ้น , _______________________ รายการ'; ws.getCell('G3').font = fontBold;
-      ws.getRow(4).height = 22; ws.getRow(5).height = 24;
-      ws.mergeCells('A4:A5'); ws.getCell('A4').value = 'No.'; ws.mergeCells('B4:B5'); ws.getCell('B4').value = 'Part number'; ws.mergeCells('C4:C5'); ws.getCell('C4').value = 'Parts name';
-      ws.mergeCells('D4:F4'); ws.getCell('D4').value = 'Plan'; ws.mergeCells('G4:I4'); ws.getCell('G4').value = 'Actual';
-      ws.mergeCells('J4:J5'); ws.getCell('J4').value = 'รหัสอะไหล่\nที่ชิ้นงาน'; ws.mergeCells('K4:K5'); ws.getCell('K4').value = 'รหัส label';
-      ws.mergeCells('L4:L5'); ws.getCell('L4').value = 'เลขที่เอกสาร\n(Receiving tag)'; ws.mergeCells('M4:M5'); ws.getCell('M4').value = 'บันทึกความผิดปกติ';
-      ws.getCell('D5').value = 'Start'; ws.getCell('E5').value = 'End'; ws.getCell('F5').value = 'Volume'; ws.getCell('G5').value = 'Start'; ws.getCell('H5').value = 'End'; ws.getCell('I5').value = 'Volume';
-      for (var r = 1; r <= 5; r++) for (var c = 1; c <= 13; c++) { var cell = ws.getRow(r).getCell(c); cell.border = thinBorder; if (r >= 4) { cell.font = fontBold; cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true }; cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } }; } }
+      var ws = workbook.addWorksheet(getUniqueSheetName(lineName), {
+        pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 1 }
+      });
+
+      ws.columns = [
+        { width: 6 },     // A: No.
+        { width: 16.375 },// B: Receiving tag
+        { width: 16 },    // C: Part number
+        { width: 26 },    // D: Parts name
+        { width: 11 },    // E: Plan Start
+        { width: 13 },    // F: Plan End
+        { width: 10 },    // G: Plan Volume
+        { width: 11 },    // H: Actual Start
+        { width: 13 },    // I: Actual End
+        { width: 10 },    // J: Actual Volume
+        { width: 14 },    // K: รหัสอะไหล่ที่ชิ้นงาน
+        { width: 13 },    // L: รหัส label
+        { width: 18 },    // M: เลขที่เอกสาร
+        { width: 24 }     // N: บันทึกความผิดปกติ
+      ];
+
+      ws.getRow(1).height = 32.1;
+      ws.mergeCells('A1:J1'); ws.getCell('A1').value = 'PLAN PACKING : ' + lineName; ws.getCell('A1').font = fontTitle; ws.getCell('A1').alignment = { vertical: 'middle', horizontal: 'center' };
+      ws.mergeCells('K1:L1'); ws.getCell('K1').value = thaiDisplayDate; ws.getCell('K1').font = { name: 'Tahoma', size: 11, bold: true }; ws.getCell('K1').alignment = { vertical: 'middle', horizontal: 'center' };
+      ws.mergeCells('M1:N1'); ws.getCell('M1').value = 'แผ่นที่ 1/1'; ws.getCell('M1').font = fontBold; ws.getCell('M1').alignment = { vertical: 'middle', horizontal: 'center' };
+
+      ws.getRow(2).height = 24;
+      ws.mergeCells('A2:D2'); ws.getCell('A2').value = 'ผู้วางแผน ' + plannerName; ws.getCell('A2').font = fontMain;
+      ws.mergeCells('E2:G2'); ws.getCell('E2').value = 'พนักงานแพ็ค 1 : ____________________'; ws.getCell('E2').font = fontMain;
+      ws.mergeCells('H2:K2'); ws.getCell('H2').value = 'พนักงานแพ็ค 2 : ____________________'; ws.getCell('H2').font = fontMain;
+      ws.mergeCells('L2:N2'); ws.getCell('L2').value = 'พนักงานแพ็ค 3 : ____________________'; ws.getCell('L2').font = fontMain;
+
+      ws.getRow(3).height = 24;
+      ws.mergeCells('A3:G3'); ws.getCell('A3').value = 'Plan : ' + totalQty.toLocaleString() + ' ชิ้น , ' + items.length + ' รายการ'; ws.getCell('A3').font = fontBold;
+      ws.mergeCells('H3:N3'); ws.getCell('H3').value = 'Actual : _______________________ ชิ้น , _______________________ รายการ'; ws.getCell('H3').font = fontBold;
+
+      ws.getRow(4).height = 21.95;
+      ws.getRow(5).height = 24;
+      ws.mergeCells('A4:A5'); ws.getCell('A4').value = 'No.';
+      ws.mergeCells('B4:B5'); ws.getCell('B4').value = 'Receiving tag';
+      ws.mergeCells('C4:C5'); ws.getCell('C4').value = 'Part number';
+      ws.mergeCells('D4:D5'); ws.getCell('D4').value = 'Parts name';
+      ws.mergeCells('E4:G4'); ws.getCell('E4').value = 'Plan';
+      ws.mergeCells('H4:J4'); ws.getCell('H4').value = 'Actual';
+      ws.mergeCells('K4:K5'); ws.getCell('K4').value = 'รหัสอะไหล่\nที่ชิ้นงาน';
+      ws.mergeCells('L4:L5'); ws.getCell('L4').value = 'รหัส label';
+      ws.mergeCells('M4:M5'); ws.getCell('M4').value = 'เลขที่เอกสาร';
+      ws.mergeCells('N4:N5'); ws.getCell('N4').value = 'บันทึกความผิดปกติ';
+
+      ws.getCell('E5').value = 'Start';  ws.getCell('F5').value = 'End';  ws.getCell('G5').value = 'Volume';
+      ws.getCell('H5').value = 'Start';  ws.getCell('I5').value = 'End';  ws.getCell('J5').value = 'Volume';
+
+      for (var r = 1; r <= 5; r++) {
+        for (var c = 1; c <= 14; c++) {
+          var cell = ws.getRow(r).getCell(c);
+          cell.border = thinBorder;
+          if (r >= 4) {
+            cell.font = fontBold;
+            cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+          }
+        }
+      }
+
       items.forEach(function(job, idx) {
-        var rowNum = 6 + idx, sc = getJobScheduleForExport(job), row = ws.getRow(rowNum), isUrg = isUrgentJob(job), remarkText = buildExcelRemark(job, isUrg);
-        row.height = 22;
-        row.getCell(1).value = idx + 1; row.getCell(2).value = job.partNo || ''; row.getCell(3).value = job.name || '';
-        row.getCell(4).value = formatTimeWithSec(sc.startStr); row.getCell(5).value = formatTimeWithSec(sc.endStr);
-        row.getCell(6).value = Number(job.qty) || 0; row.getCell(6).numFmt = '#,##0';
-        row.getCell(12).value = job.jobNo || ''; row.getCell(13).value = remarkText;
-        for (var c = 1; c <= 13; c++) { var cell = row.getCell(c); cell.font = (remarkText && c === 13) ? fontBold : fontMain; cell.border = thinBorder; cell.alignment = { vertical: 'middle', horizontal: (c === 3 || c === 13) ? 'left' : 'center' }; }
+        var rowNum = 6 + idx;
+        var sc = getJobScheduleForExport(job);
+        var row = ws.getRow(rowNum);
+        var isUrg = isUrgentJob(job);
+        var remarkText = buildExcelRemark(job, isUrg);
+        row.height = 21.95;
+
+        row.getCell(1).value = idx + 1;
+        row.getCell(2).value = job.jobNo || '';
+        row.getCell(3).value = job.partNo || '';
+        row.getCell(4).value = job.name || '';
+        row.getCell(5).value = formatTimeWithSec(sc.startStr);
+        row.getCell(6).value = formatTimeWithSec(sc.endStr);
+        row.getCell(7).value = Number(job.qty) || 0;
+        row.getCell(7).numFmt = '#,##0';
+        row.getCell(14).value = remarkText;
+
+        for (var c = 1; c <= 14; c++) {
+          var cell = row.getCell(c);
+          cell.font = (remarkText && c === 14) ? fontBold : fontMain;
+          cell.border = thinBorder;
+          cell.alignment = { vertical: 'middle', horizontal: (c === 4 || c === 14) ? 'left' : 'center' };
+        }
       });
     });
 
-    var qcSheet = workbook.addWorksheet(getUniqueSheetName('QC-Supply'), { pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 1 } });
-    qcSheet.columns = [{ width: 7 }, { width: 7 }, { width: 15 }, { width: 24 }, { width: 10 }, { width: 10 }, { width: 9 }, { width: 11 }, { width: 11 }, { width: 12 }, { width: 4.5 }, { width: 4.5 }, { width: 4.5 }, { width: 4.5 }, { width: 4.5 }, { width: 4.5 }, { width: 4.5 }, { width: 4.5 }, { width: 4.5 }, { width: 4.5 }, { width: 18 }, { width: 9 }];
-    qcSheet.getRow(1).height = 28; qcSheet.mergeCells('A1:V1'); qcSheet.getCell('A1').value = 'Check List การตรวจสอบคุณภาพการ Packing'; qcSheet.getCell('A1').font = fontTitle; qcSheet.getCell('A1').alignment = { vertical: 'middle', horizontal: 'center' };
-    qcSheet.getRow(2).height = 22; qcSheet.mergeCells('A2:D2'); qcSheet.getCell('A2').value = 'ผู้ออกแผน : ' + plannerName + ' Sign : ____________'; qcSheet.mergeCells('E2:J2'); qcSheet.getCell('E2').value = 'Supply APLL : ________________________'; qcSheet.mergeCells('K2:T2'); qcSheet.getCell('K2').value = 'QC APLL : ________________________'; qcSheet.mergeCells('U2:V2'); qcSheet.getCell('U2').value = 'วันที่ : ' + thaiDisplayDate;
-    qcSheet.getRow(3).height = 22; qcSheet.getRow(4).height = 85;
-    [{ range: 'A3:A4', text: 'Line' }, { range: 'B3:B4', text: 'Item No' }, { range: 'C3:C4', text: 'Part No.' }, { range: 'D3:D4', text: 'Part name' }, { range: 'E3:E4', text: 'Start' }, { range: 'F3:F4', text: 'End' }, { range: 'G3:G4', text: 'Volume' }, { range: 'H3:H4', text: 'Booking\nArea' }, { range: 'I3:I4', text: 'Checking\ntime\n/Supply\ntime' }, { range: 'J3:J4', text: 'จำนวนที่ส่งมอบ :\nQC ท้ายไลน์\nSupply หัวไลน์' }].forEach(function(h) { qcSheet.mergeCells(h.range); qcSheet.getCell(h.range.split(':')[0]).value = h.text; });
-    qcSheet.mergeCells('K3:T3'); qcSheet.getCell('K3').value = 'บรรจุภัณฑ์ถูกต้อง';
-    ['เทียบกับงานตัวอย่าง', 'ความถูกต้องของ Label', 'step การแพ็คถูกต้อง', 'ซีลกันสนิมตาม STD', 'สติ๊กเกอร์เพิ่มเติม', 'จุดสังเกตุตาม STD', 'สุ่มเช็คการนับจำนวน 3%', 'สุ่มชั่งน้ำหนัก', 'การจัดเรียงบนพาเลท', 'วัดชิ้นงาน'].forEach(function(txt, i) { var cell = qcSheet.getRow(4).getCell(11 + i); cell.value = txt; cell.alignment = { vertical: 'middle', horizontal: 'center', textRotation: 90, wrapText: true }; });
-    qcSheet.mergeCells('U3:V3'); qcSheet.getCell('U3').value = 'บันทึกความผิดปกติ'; qcSheet.getCell('U4').value = 'รายละเอียด'; qcSheet.getCell('V4').value = 'SKC\nรับทราบ';
-    for (var r = 1; r <= 4; r++) for (var c = 1; c <= 22; c++) { var cell = qcSheet.getRow(r).getCell(c); cell.border = thinBorder; if (r === 2) { cell.font = fontMain; cell.alignment = { vertical: 'middle', horizontal: 'left' }; } else if (r >= 3) { cell.font = { name: 'Tahoma', size: 8.5, bold: true }; if (!(r === 4 && c >= 11 && c <= 20)) cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true }; cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } }; } }
+    // 2. ชีต QC-Supply (A-W : 23 คอลัมน์)
+    var qcSheet = workbook.addWorksheet(getUniqueSheetName('QC-Supply'), {
+      pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 1 }
+    });
+
+    qcSheet.columns = [
+      { width: 7 },    // A: Line
+      { width: 13 },   // B: Item No
+      { width: 15.25 },// C: Receiving tag
+      { width: 15 },   // D: Part No.
+      { width: 24 },   // E: Part name
+      { width: 10 },   // F: Start
+      { width: 13 },   // G: End
+      { width: 13 },   // H: Volume
+      { width: 11 },   // I: Booking Area
+      { width: 13 },   // J: Checking time / Supply time
+      { width: 12 },   // K: จำนวนที่ส่งมอบ
+      { width: 4.5 },  // L: เทียบกับงานตัวอย่าง
+      { width: 13 }, { width: 13 }, { width: 13 }, { width: 13 },
+      { width: 13 }, { width: 13 }, { width: 13 }, { width: 13 }, { width: 13 }, // M-U
+      { width: 18 },   // V: รายละเอียด
+      { width: 13 }    // W: SKC รับทราบ
+    ];
+
+    qcSheet.getRow(1).height = 27.95;
+    qcSheet.mergeCells('A1:W1');
+    qcSheet.getCell('A1').value = 'Check List การตรวจสอบคุณภาพการ Packing';
+    qcSheet.getCell('A1').font = fontTitle;
+    qcSheet.getCell('A1').alignment = { vertical: 'middle', horizontal: 'center' };
+
+    qcSheet.getRow(2).height = 21.95;
+    qcSheet.mergeCells('A2:E2'); qcSheet.getCell('A2').value = 'ผู้ออกแผน : ' + plannerName + ' Sign : ____________';
+    qcSheet.mergeCells('F2:K2'); qcSheet.getCell('F2').value = 'Supply APLL : ________________________';
+    qcSheet.mergeCells('L2:U2'); qcSheet.getCell('L2').value = 'QC APLL : ________________________';
+    qcSheet.mergeCells('V2:W2'); qcSheet.getCell('V2').value = 'วันที่ : ' + thaiDisplayDate;
+
+    qcSheet.getRow(3).height = 21.95;
+    qcSheet.getRow(4).height = 84.95;
+
+    [
+      { range: 'A3:A4', text: 'Line' },
+      { range: 'B3:B4', text: 'Item No' },
+      { range: 'C3:C4', text: 'Receiving tag' },
+      { range: 'D3:D4', text: 'Part No.' },
+      { range: 'E3:E4', text: 'Part name' },
+      { range: 'F3:F4', text: 'Start' },
+      { range: 'G3:G4', text: 'End' },
+      { range: 'H3:H4', text: 'Volume' },
+      { range: 'I3:I4', text: 'Booking\nArea' },
+      { range: 'J3:J4', text: 'Checking\ntime\n/Supply\ntime' },
+      { range: 'K3:K4', text: 'จำนวนที่ส่งมอบ :\nQC ท้ายไลน์\nSupply หัวไลน์' }
+    ].forEach(function(h) {
+      qcSheet.mergeCells(h.range);
+      qcSheet.getCell(h.range.split(':')[0]).value = h.text;
+    });
+
+    qcSheet.mergeCells('L3:U3');
+    qcSheet.getCell('L3').value = 'บรรจุภัณฑ์ถูกต้อง';
+
+    [
+      'เทียบกับงานตัวอย่าง', 'ความถูกต้องของ Label', 'step การแพ็คถูกต้อง', 'ซีลกันสนิมตาม STD',
+      'สติ๊กเกอร์เพิ่มเติม', 'จุดสังเกตุตาม STD', 'สุ่มเช็คการนับจำนวน 3%', 'สุ่มชั่งน้ำหนัก',
+      'การจัดเรียงบนพาเลท', 'วัดชิ้นงาน'
+    ].forEach(function(txt, i) {
+      var cell = qcSheet.getRow(4).getCell(12 + i);
+      cell.value = txt;
+      cell.alignment = { vertical: 'middle', horizontal: 'center', textRotation: 90, wrapText: true };
+    });
+
+    qcSheet.mergeCells('V3:W3');
+    qcSheet.getCell('V3').value = 'บันทึกความผิดปกติ';
+    qcSheet.getCell('V4').value = 'รายละเอียด';
+    qcSheet.getCell('W4').value = 'SKC\nรับทราบ';
+
+    for (var r = 1; r <= 4; r++) {
+      for (var c = 1; c <= 23; c++) {
+        var cell = qcSheet.getRow(r).getCell(c);
+        cell.border = thinBorder;
+        if (r === 2) {
+          cell.font = fontMain;
+          cell.alignment = { vertical: 'middle', horizontal: 'left' };
+        } else if (r >= 3) {
+          cell.font = { name: 'Tahoma', size: 8.5, bold: true };
+          if (!(r === 4 && c >= 12 && c <= 21)) {
+            cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+          }
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+        }
+      }
+    }
 
     var qcRowIdx = 5;
     activeLines.forEach(function(lineName) {
       var lineShort = lineName.replace(/^Line\s*/i, ''), items = lineAssignments[lineName] || [];
       items.forEach(function(job, idx) {
-        var sc = getJobScheduleForExport(job), row = qcSheet.getRow(qcRowIdx++), isUrg = isUrgentJob(job), remarkText = buildExcelRemark(job, isUrg);
-        row.height = 20;
-        row.getCell(1).value = lineShort; row.getCell(2).value = idx + 1; row.getCell(3).value = job.partNo || ''; row.getCell(4).value = job.name || '';
-        row.getCell(5).value = formatTimeWithSec(sc.startStr); row.getCell(6).value = formatTimeWithSec(sc.endStr);
-        row.getCell(7).value = Number(job.qty) || 0; row.getCell(7).numFmt = '#,##0'; row.getCell(8).value = job.palletNo || ''; row.getCell(21).value = remarkText;
-        for (var c = 1; c <= 22; c++) { var cell = row.getCell(c); cell.font = (remarkText && c === 21) ? { name: 'Tahoma', size: 9, bold: true } : { name: 'Tahoma', size: 9 }; cell.border = thinBorder; cell.alignment = { vertical: 'middle', horizontal: c === 4 ? 'left' : 'center' }; }
+        var sc = getJobScheduleForExport(job);
+        var row = qcSheet.getRow(qcRowIdx++);
+        var isUrg = isUrgentJob(job);
+        var remarkText = buildExcelRemark(job, isUrg);
+        row.height = 20.1;
+
+        row.getCell(1).value = lineShort;
+        row.getCell(2).value = idx + 1;
+        row.getCell(3).value = job.jobNo || '';
+        row.getCell(4).value = job.partNo || '';
+        row.getCell(5).value = job.name || '';
+        row.getCell(6).value = formatTimeWithSec(sc.startStr);
+        row.getCell(7).value = formatTimeWithSec(sc.endStr);
+        row.getCell(8).value = Number(job.qty) || 0;
+        row.getCell(8).numFmt = '#,##0';
+        row.getCell(9).value = job.palletNo || '';
+        row.getCell(22).value = remarkText;
+
+        for (var c = 1; c <= 23; c++) {
+          var cell = row.getCell(c);
+          cell.font = (remarkText && c === 22) ? { name: 'Tahoma', size: 9, bold: true } : { name: 'Tahoma', size: 9 };
+          cell.border = thinBorder;
+          cell.alignment = { vertical: 'middle', horizontal: c === 5 ? 'left' : 'center' };
+        }
       });
     });
 
